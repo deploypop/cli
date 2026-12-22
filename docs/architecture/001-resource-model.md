@@ -4,9 +4,9 @@
 
 **工作区拥有业务应用。每个已配置的独立业务应用独占一个 Dokploy Project。每个可独立部署的服务对应一个 Dokploy Application。** 发布新版本时复用原服务。
 
-![工作区通过成员关系关联用户。App 对应 Project，环境下的服务对应 Application，发布请求关联底层部署记录。](resource-model.svg)
+![个人工作区中的工时工具和询价工具各有一个 Project。询价工具的 Web 服务绑定 Application，数据库与服务同属生产环境。](resource-model.svg)
 
-[打开矢量原图](resource-model.svg) · 实线表示父子归属，横向虚线表示跨系统绑定。1 ∶ N 表示允许多个子对象，实际数量取决于是否已创建以及当前版本支持的范围。
+[打开矢量原图](resource-model.svg) · 左侧沿实线看资源归属，沿虚线向右看对应的 Dokploy 资源。图中只展开询价工具。下方以已确认执行的第二次发布为例，首版每条 Release 最多关联一条 Deployment，尚未确认时留空。
 
 ## 为什么按业务应用划分
 
