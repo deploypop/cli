@@ -2,6 +2,8 @@
 
 Publish an existing web app from its project folder.
 
+[Architecture decision · 资源模型](docs/architecture/001-resource-model.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
+
 **Status** · In development. No package is available to install yet.
 
 ## Proposed first run

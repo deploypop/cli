@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1350" width="1200" height="1350" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">DeployPop 的资源归属与 Dokploy 映射</title>
+  <desc id="desc">用户通过成员关系加入工作区。工作区拥有应用，每个已配置的独立业务应用绑定一个专属 Project。环境下的服务对应 Application，域名挂在服务上，数据库归属于环境。业务应用的每次 Release 可关联零到多条 Deployment。</desc>
+  <style>
+    text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#152738}
+    .h1{font-size:36px;font-weight:700;letter-spacing:-.6px}
+    .label{font-size:24px;font-weight:650}
+    .name{font-size:22px;font-weight:650}
+    .sub{font-size:18px;fill:#425364}
+    .small{font-size:17px;fill:#46586b}
+    .blue{fill:#194bb9}.green{fill:#076b5b}
+    .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:17px;font-weight:600}
+    .own{fill:#fff;stroke:#b9c5d4;stroke-width:1.5}
+    .left{fill:#f1f5ff;stroke:#9bb5f1;stroke-width:1.5}
+    .right{fill:#edf8f4;stroke:#8abfaf;stroke-width:1.5}
+    .tree{stroke:#536477;stroke-width:2;fill:none;stroke-linejoin:round;marker-end:url(#arrow)}
+    .match{stroke:#63798f;stroke-width:2;fill:none;stroke-dasharray:7 6}
+    .count{font-size:17px;fill:#425364;font-weight:600}
+    .key{font-size:19px;font-weight:600;text-anchor:middle}
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1L8 5 1 9" stroke="#536477" stroke-width="2" stroke-linejoin="round" fill="none"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="1350" fill="#fcfbf7"/>
+  <!-- Ownership. Both a workspace and a user can have many membership records. -->
+  <text x="46" y="52" class="label">Deploy<tspan class="blue">Pop</tspan></text>
+  <text x="1154" y="50" class="mono" text-anchor="end">ADR 001  /  2026-12-22</text>
+  <path d="M46 72H1154" stroke="#a6b1bd"/>
+  <text x="46" y="125" class="h1">工作区拥有应用，每个独立应用绑定一个专属 Project</text>
+  <g>
+    <rect class="own" x="94" y="160" width="270" height="94" rx="12"/>
+    <text class="name" x="115" y="197">Workspace</text>
+    <text class="sub" x="115" y="229">个人或团队工作区</text>
+    <rect class="own" x="449" y="160" width="302" height="94" rx="12"/>
+    <text class="name" x="470" y="197">WorkspaceMember</text>
+    <text class="sub" x="470" y="229">成员关系与角色</text>
+    <rect class="own" x="836" y="160" width="270" height="94" rx="12"/>
+    <text class="name" x="857" y="197">User</text>
+    <text class="sub" x="857" y="229">登录用户</text>
+    <path class="tree" d="M364 214H445"/>
+    <path class="tree" d="M836 214H755"/>
+    <text class="count" x="406" y="201" text-anchor="middle">1 ∶ N</text>
+    <text class="count" x="794" y="201" text-anchor="middle">1 ∶ N</text>
+    <path class="tree" d="M137 254V352"/>
+    <text class="count" x="152" y="281">1 ∶ N</text>
+  </g>
+  <text class="label blue" x="174" y="326">DeployPop · 业务对象</text>
+  <text class="label green" x="711" y="298">Dokploy · 部署资源</text>
+  <text class="small" x="711" y="327">同一受管实例与 Organization 内</text>
+  <!-- Solid edges express ownership. Side branches skip unrelated rows. -->
+  <g>
+    <path class="tree" d="M290 448V504"/>
+    <path class="tree" d="M908 448V504"/>
+    <path class="tree" d="M290 600V656"/>
+    <path class="tree" d="M908 600V656"/>
+    <path class="tree" d="M290 752V808"/>
+    <path class="tree" d="M908 752V808"/>
+    <path class="tree" d="M94 554H63V1010H90"/>
+    <path class="tree" d="M1106 554H1137V1010H1110"/>
+    <path class="tree" d="M94 402H28V1162H90"/>
+    <path d="M1129 706H1145" stroke="#fcfbf7" stroke-width="10"/>
+    <path class="tree" d="M1106 706H1172V1162H1110"/>
+    <g class="count">
+      <text x="307" y="484">1 ∶ N</text><text x="925" y="484">1 ∶ N</text>
+      <text x="307" y="636">1 ∶ N</text><text x="925" y="636">1 ∶ N</text>
+      <text x="307" y="788">1 ∶ N</text><text x="925" y="788">1 ∶ N</text>
+    </g>
+  </g>
+  <!-- The center links map identities across systems, not network calls. -->
+  <g class="match">
+    <path d="M489 410H711M489 562H711M489 714H711M489 866H711M489 1018H711M489 1170H711"/>
+  </g>
+  <g class="key">
+    <text x="600" y="395">1 ∶ 1</text>
+    <text x="600" y="547">1 ∶ 1</text>
+    <text x="600" y="699">1 ∶ 1</text>
+    <text x="600" y="851">逐个绑定</text>
+    <text x="600" y="1003">按需绑定</text>
+    <text x="600" y="1155">1 ∶ 0…N</text>
+  </g>
+  <g text-anchor="middle">
+    <text class="small" x="600" y="437">业务应用已配置</text>
+    <text class="small" x="600" y="589">每套环境</text>
+    <text class="small" x="600" y="741">每个独立服务</text>
+    <text class="small" x="600" y="893">随服务复用</text>
+    <text class="small" x="600" y="1045">可选业务数据</text>
+    <text class="small" x="600" y="1197">按执行记录关联</text>
+  </g>
+  <g>
+    <rect x="94" y="356" width="395" height="92" rx="12" fill="#194bb9"/>
+    <rect x="711" y="356" width="395" height="92" rx="12" fill="#076b5b"/>
+    <text x="116" y="394" class="label" style="fill:white">App · 业务应用</text>
+    <text x="116" y="426" class="sub" style="fill:white">例　询价工具　app_42</text>
+    <text x="733" y="394" class="label" style="fill:white">Project · 项目</text>
+    <text x="733" y="426" class="sub" style="fill:white">例　p_quote　独立管理与交接</text>
+  </g>
+  <g>
+    <rect class="left" x="94" y="508" width="395" height="92" rx="12"/>
+    <rect class="right" x="711" y="508" width="395" height="92" rx="12"/>
+    <text class="name" x="116" y="546">App Environment · 应用环境</text>
+    <text class="sub" x="116" y="578">首版只开通 production</text>
+    <text class="name" x="733" y="546">Environment · 环境</text>
+    <text class="sub" x="733" y="578">创建项目时附带默认生产环境</text>
+  </g>
+  <g>
+    <rect class="left" x="94" y="660" width="395" height="92" rx="12"/>
+    <rect class="right" x="711" y="660" width="395" height="92" rx="12"/>
+    <text class="name" x="116" y="698">Service · 可部署的服务</text>
+    <text class="sub" x="116" y="730">首版一个 Web 服务</text>
+    <text class="name" x="733" y="698">Application · 应用服务</text>
+    <text class="sub" x="733" y="730">例　quote-web　多次发布复用</text>
+  </g>
+  <g>
+    <rect class="left" x="94" y="812" width="395" height="92" rx="12"/>
+    <rect class="right" x="711" y="812" width="395" height="92" rx="12"/>
+    <text class="name" x="116" y="850">Domain · 访问域名</text>
+    <text class="sub" x="116" y="882">例　quote.apps.example.com</text>
+    <text class="name" x="733" y="850">Domain · 路由绑定</text>
+    <text class="sub" x="733" y="882">域名与路径指向服务的端口</text>
+  </g>
+  <g>
+    <rect class="left" x="94" y="964" width="395" height="92" rx="12"/>
+    <rect class="right" x="711" y="964" width="395" height="92" rx="12"/>
+    <text class="name" x="116" y="1002">Database · 数据库绑定</text>
+    <text class="sub" x="116" y="1034">归属应用环境，随版本保留</text>
+    <text class="name" x="733" y="1002">PostgreSQL · 业务数据库</text>
+    <text class="sub" x="733" y="1034">与 Application 同属一个环境</text>
+  </g>
+  <g>
+    <rect class="left" x="94" y="1116" width="395" height="92" rx="12"/>
+    <rect class="right" x="711" y="1116" width="395" height="92" rx="12"/>
+    <text class="name" x="116" y="1154">Release · 一次发布请求</text>
+    <text class="sub" x="116" y="1186">归属 App，记录操作者与版本</text>
+    <text class="name" x="733" y="1154">Deployment · 一次执行</text>
+    <text class="sub" x="733" y="1186">归属 Application，记录执行结果</text>
+  </g>
+  <path d="M46 1246H1154" stroke="#a6b1bd"/>
+  <path class="tree" d="M50 1280H100"/>
+  <text class="small" x="113" y="1286">归属关系</text>
+  <path class="match" d="M235 1280H285"/>
+  <text class="small" x="296" y="1286">跨系统映射</text>
+  <text class="small" x="1154" y="1286" text-anchor="end">首版每次 Release 最多关联一条 Deployment</text>
+  <text class="small" x="46" y="1320">图示为逻辑模型。首版将默认环境、主服务和域名的标识保存在 apps 中，后续按需拆表。</text>
+</svg>
