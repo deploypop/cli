@@ -4,7 +4,21 @@ Publish an existing web app from its project folder.
 
 **Status** · In development. No package is available to install yet.
 
-## Proposed first run
+## Try the local preview
+
+Use Node.js 20 or newer from this checkout. There are no dependencies to install.
+
+```sh
+node --test
+node bin/deploypop.js preview /path/to/my-web-app
+node bin/deploypop.js preview /path/to/my-web-app --json
+```
+
+The preview lists candidate files and their total size. It recognizes plain HTML sites, conventional Vite projects and Node.js projects with a start script. It reads package metadata without running scripts, building, archiving or uploading anything.
+
+The filters use file names. They skip hidden entries, common local data, generated folders and symbolic links. They do not interpret ignore files or detect credentials embedded in source code. Treat the listing as a draft and review it locally.
+
+## Proposed first run after deployment support lands
 
 ```sh
 cd my-web-app
