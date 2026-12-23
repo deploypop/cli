@@ -66,7 +66,9 @@ export async function request(origin, method, path, data, token, key) {
     const message = (publish && ({
       400: '项目或请求信息不完整。',
       404: '找不到应用或发布记录。请核对账号、服务地址和目录绑定。',
-      409: '应用的发布状态已变化，请重新执行 deploypop deploy 确认。',
+      409: path.endsWith('/rollbacks')
+        ? '当前版本已变化，或目标版本不可恢复。请用 deploypop history 核对后重试。'
+        : '应用的发布状态已变化，请重新执行 deploypop deploy 确认。',
       410: '上传已过期，请重新执行 deploypop deploy。',
       413: '项目包超过大小限制。',
       422: '归档内容与登记信息不符，或包含不支持的文件。请重新预览。',

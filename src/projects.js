@@ -9,7 +9,9 @@ export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|
 deploypop list
 deploypop link [directory] --app APP_ID
 deploypop unlink [directory]
-deploypop status [directory]`
+deploypop status [directory]
+deploypop history [directory]
+deploypop rollback VERSION [directory]`
 
 const validID = value => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
 const yes = answer => /^(yes|y|是)$/i.test(answer)
@@ -17,6 +19,10 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function parse([cmd, ...args]) {
   const options = { cmd, login: ['login'] }
+  if (cmd === 'rollback') {
+    if (!/^v?[1-9][0-9]{0,8}$/.test(args[0])) throw new Notice(projectHelp)
+    options.ordinal = Number(args.shift().replace(/^v/, ''))
+  }
   while (args.length) {
     const arg = args.shift()
     if (arg === '--runtime' && cmd === 'deploy' && !options.runtime && ['static', 'node', 'vite'].includes(args[0]))
@@ -58,16 +64,25 @@ function binding(dir, root, me, origin) {
   return { state, save, folder, path }
 }
 
-function summary(release, print) {
+function summary(release, print, compact = false) {
   const phase = ({
     queued: '源码已校验，构建已排队，尚未上线。',
     building: '正在隔离构建。',
     built: '镜像已交付，等待部署，尚未上线。',
+    deploying: '正在启动候选版本。',
+    verifying: '正在验收候选版本和原地址。',
+    verified: '已通过发布验收。',
     failed: '发布失败 · ' + safe(release.error_code || 'UNKNOWN')
   })[release.status] || safe(release.status)
   print('v' + release.ordinal + ' · ' + phase)
+  if (compact) return
   if (release.image_digest) print('镜像 ' + safe(release.image_digest))
   if (release.build_ms) print('构建耗时 ' + release.build_ms + ' ms · 依赖缓存命中 ' + release.cache_hits + ' · 下载 ' + release.downloads)
+  if (release.restored_from) print('恢复来源 v' + release.restored_from)
+  if (release.verified_ordinal && release.url) {
+    const label = release.verified_release_id === release.release_id ? '访问地址 ' : '最近验收通过 v' + release.verified_ordinal + ' · '
+    print(label + safe(release.url))
+  }
   print('发布 ID ' + safe(release.release_id))
 }
 
@@ -89,7 +104,7 @@ async function deliver(call, release, zip) {
 }
 
 export async function project(args, io) {
-  const { cmd, dir, app, runtime, login } = parse(args)
+  const { cmd, dir, app, runtime, login, ordinal } = parse(args)
   const { ask, print, send = request } = io
   const root = cmd === 'list' ? null : realpathSync(dir || '.')
   const db = io.dir || join(homedir(), '.deploypop', 'projects')
@@ -129,11 +144,19 @@ export async function project(args, io) {
   }
   const { state, save, folder, path } = binding(db, root, me, origin)
   if (state.folder !== folder && cmd !== 'link') throw new Notice('此路径的目录已更换，请先用 link 明确绑定目标。')
+  if (cmd === 'history') {
+    if (!state.app) throw new Notice('本目录还没有绑定应用。')
+    const rows = await call('GET', 'apps/' + state.app + '/releases')
+    for (const r of rows) print('v' + r.ordinal + ' · ' + safe(r.status) +
+      (r.restored_from ? ' · 恢复自 v' + r.restored_from : '') + (r.current ? ' · 最近验收通过' : ''))
+    if (!rows.length) print('暂无发布记录。')
+    return
+  }
   if (cmd === 'status') {
     if (!state.app) throw new Notice('本目录还没有绑定应用。')
     const a = await call('GET', 'apps/' + state.app)
     print(safe(a.name) + ' · ' + a.app_id)
-    const id = a.active_release_id || state.last
+    const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
     if (id) summary(await call('GET', 'releases/' + id), print)
     else print('当前无进行中的发布。')
     return
@@ -145,11 +168,28 @@ export async function project(args, io) {
     const target = app || state.app
     let a = target && await call('GET', 'apps/' + target)
     if (target && a?.app_id !== target) throw new Notice('目标应用不一致，已停止。')
+    if (cmd === 'rollback') {
+      if (!a?.verified_release_id) throw new Notice('本目录还没有可恢复的已验收应用。')
+      if (a.active_release_id) throw new Notice('应用仍在发布，请等待结束后再回滚。')
+      print('服务 ' + origin + ' · ' + safe(a.name) + ' · ' + a.app_id)
+      if (!yes(await ask('确认从 v' + ordinal + ' 恢复代码？数据库和上传文件保持不变 [y/N] '))) return print('已取消。')
+      if (state.restore?.ordinal !== ordinal || state.restore.current !== a.verified_release_id) {
+        state.restore = { ordinal, current: a.verified_release_id, key: randomUUID() }
+        save()
+      }
+      const result = await call('POST', 'apps/' + a.app_id + '/rollbacks',
+        { ordinal, verified_release_id: state.restore.current }, state.restore.key)
+      if (result.app_id !== a.app_id || !validID(result.release_id) || result.restored_from !== ordinal)
+        throw new Notice('恢复目标不一致，请用 deploypop status 核对。')
+      delete state.restore
+      delete state.pending
+      return follow(result)
+    }
     const name = state.name || basename(root)
     print('服务 ' + origin + ' · ' + (a ? safe(a.name) + ' · ' + a.app_id : '新建 ' + safe(name)))
     if (cmd === 'link') {
       if (!yes(await ask('将本目录绑定到该应用？不会上传文件 [y/N] '))) return print('已取消。')
-      Object.assign(state, { folder, app: a.app_id, pending: undefined, last: undefined })
+      Object.assign(state, { folder, app: a.app_id, pending: undefined, last: undefined, restore: undefined })
       save()
       return print('绑定完成。')
     }
@@ -191,44 +231,60 @@ export async function project(args, io) {
       if ([409, 410].includes(err.status)) { delete state.pending; save() }
       throw err
     }
-    state.last = result.release_id
-    delete state.pending
-    save()
-    print('应用 ' + a.app_id)
-    if (result.build_enabled && ['queued', 'building'].includes(result.status)) {
-      print('已提交，正在等待镜像交付。可用 deploypop status 查询进度。')
-      const until = Date.now() + 11 * 60 * 1000
-      let phase, failures = 0
-      while (['queued', 'building'].includes(result.status) && Date.now() < until) {
-        if (phase !== result.status) summary(result, print)
-        phase = result.status
-        await (io.wait || wait)(2000)
-        try {
-          result = await call('GET', 'releases/' + state.last)
-          failures = 0
-        } catch (err) {
-          if (!err.retryable) throw err
-          if (++failures >= 3) throw new Notice('已提交，暂时查不到构建结果。请用 deploypop status 查询，不需要重复上传。')
-          print('状态查询中断，正在重试。')
-          continue
+    return follow(result)
+
+    async function follow(result) {
+      const publish = result.publisher_enabled
+      state.last = result.release_id
+      delete state.pending
+      save()
+      print('应用 ' + a.app_id)
+      const stages = result.publisher_enabled
+        ? ['queued', 'building', 'built', 'deploying', 'verifying']
+        : ['queued', 'building']
+      if ((result.build_enabled || result.publisher_enabled) && stages.includes(result.status)) {
+        print('已提交，可用 deploypop status 查询进度。')
+        const until = Date.now() + 14 * 60 * 1000
+        let phase, failures = 0
+        while (stages.includes(result.status) && Date.now() < until) {
+          if (phase !== result.status) summary(result, print, Boolean(phase))
+          phase = result.status
+          await (io.wait || wait)(2000)
+          try {
+            result = await call('GET', 'releases/' + state.last)
+            failures = 0
+          } catch (err) {
+            if (!err.retryable) throw err
+            if (++failures >= 3) throw new Notice('已提交，暂时查不到发布结果。请用 deploypop status 查询，不需要重复上传。')
+            print('状态查询中断，正在重试。')
+            continue
+          }
+          if (result.release_id !== state.last || result.app_id !== state.app)
+            throw new Notice('发布目标不一致，请用 deploypop status 核对。')
         }
-        if (result.release_id !== state.last || result.app_id !== state.app)
-          throw new Notice('发布目标不一致，请用 deploypop status 核对。')
       }
-    }
-    summary(result, print)
-    if (result.status === 'failed') {
-      const advice = {
-        DEPENDENCY_FAILED: '请检查 npm 依赖清单、锁文件和公开依赖来源。',
-        BUILD_FAILED: '请检查安装脚本和 build 命令能否离线运行。',
-        OUTPUT_INVALID: '请检查构建产物、文件类型和输出目录。',
-        PUSH_FAILED: '镜像交付失败，请稍后重试。',
-        BUILD_TIMEOUT: '构建超时，请检查构建脚本。'
+      if (publish && result.status === 'verified' &&
+          (result.verified_release_id !== result.release_id || !result.url || !result.image_digest))
+        throw new Notice('本次版本与最新验收记录不一致，请用 deploypop status 核对。')
+      summary(result, print)
+      if (result.status === 'failed') {
+        const advice = {
+          START_FAILED: '候选版本启动失败，请检查启动命令和 PORT。',
+          VERIFY_FAILED: '原地址验收未通过，请用 deploypop status 查询。',
+          PUBLISH_FAILED: '发布器未能确认调度结果，请检查发布状态。',
+          DEPENDENCY_FAILED: '请检查 npm 依赖清单、锁文件和公开依赖来源。',
+          BUILD_FAILED: '请检查安装脚本和 build 命令能否离线运行。',
+          OUTPUT_INVALID: '请检查构建产物、文件类型和输出目录。',
+          PUSH_FAILED: '镜像交付失败，请稍后重试。',
+          BUILD_TIMEOUT: '构建超时，请检查构建脚本。'
+        }
+        throw new Notice(advice[result.error_code] || '本次发布失败，请检查状态后重试。')
       }
-      throw new Notice(advice[result.error_code] || '本次发布失败，请检查状态后重试。')
+      if (!['queued', 'building', 'built', 'deploying', 'verifying', 'verified'].includes(result.status))
+        throw new Notice('本次操作未生效，请查询发布记录。')
+      if (publish && result.status !== 'verified')
+        throw new Notice('尚未完成验收，请用 deploypop status 查询。')
     }
-    if (!['queued', 'building', 'built', 'deploying', 'verifying', 'verified'].includes(result.status))
-      throw new Notice('本次上传未生效，请重新执行部署。')
   })
 }
 
@@ -249,7 +305,7 @@ async function locked(db, path, action) {
 }
 
 export async function projectCommand(args) {
-  if (!process.stdin.isTTY && ['deploy', 'link', 'unlink'].includes(args[0])) {
+  if (!process.stdin.isTTY && ['deploy', 'link', 'unlink', 'rollback'].includes(args[0])) {
     console.error('请在交互终端确认项目与目标。')
     process.exitCode = 1
     return

@@ -159,3 +159,57 @@ for (const phase of ['built', 'failed']) {
     assert.ok(!messages.some(line => line.includes('已上线')))
   })
 }
+
+test('history and rollback use the binding, never read or upload local source', async t => {
+  const { root, io, me, put } = fixture(t)
+  put('package.json', '{broken')
+  const app_id = randomUUID(), current = randomUUID(), release_id = randomUUID()
+  const output = [], keys = []
+  io.print = value => output.push(value)
+  io.wait = async () => {}
+  io.send = async (_, method, path, body, token, key) => {
+    if (path === 'me') return me
+    if (path === 'apps/' + app_id) return { app_id, name: 'app', verified_release_id: current }
+    if (path === 'apps/' + app_id + '/releases') {
+      assert.equal(method, 'GET')
+      return [{ ordinal: 2, status: 'verified', current: true }, { ordinal: 1, status: 'verified' }]
+    }
+    const r = { app_id, release_id, ordinal: 3, restored_from: 1, publisher_enabled: true }
+    if (path === 'apps/' + app_id + '/rollbacks') {
+      assert.equal(method, 'POST')
+      assert.deepEqual(body, { ordinal: 1, verified_release_id: current })
+      keys.push(key)
+      if (keys.length === 1) throw Object.assign(Error('lost'), { retryable: true })
+      return { ...r, status: 'built' }
+    }
+    assert.equal(method, 'GET')
+    assert.equal(path, 'releases/' + release_id)
+    return { ...r, status: 'verified', verified_release_id: release_id, verified_ordinal: 3,
+      image_digest: 'sha256:' + 'a'.repeat(64), url: 'https://site.invalid' }
+  }
+  await project(['link', root, '--app', app_id], io)
+  await project(['history', root], io)
+  await assert.rejects(project(['rollback', '0', root], io), /VERSION/)
+  io.ask = async () => 'n'
+  await project(['rollback', '1', root], io)
+  assert.equal(keys.length, 0)
+  io.ask = async () => 'y'
+  await project(['rollback', 'v1', root], io)
+  assert.ok(keys[0])
+  assert.equal(keys[0], keys[1])
+  assert.ok(output.some(line => line.includes('恢复来源 v1')))
+  assert.ok(output.some(line => line.includes('访问地址 https://site.invalid')))
+})
+
+test('a different verified version cannot complete this deployment', async t => {
+  const { root, io, me } = fixture(t)
+  const app_id = randomUUID(), release_id = randomUUID()
+  io.wait = async () => {}
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id }
+    if (method === 'POST') return { ...body, app_id, release_id, publisher_enabled: true, status: 'built' }
+    return { app_id, release_id, verified_release_id: randomUUID(), status: 'verified', url: 'https://site.invalid', image_digest: 'sha256:' + 'a'.repeat(64) }
+  }
+  await assert.rejects(project(['deploy', root], io), /不一致/)
+})

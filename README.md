@@ -1,6 +1,6 @@
 # DeployPop CLI
 
-Preview an existing project, sign in and upload a source snapshot. When a build agent is configured, follow the build to a verified image digest. Live deployment is still in development.
+Deploy an existing project to a configured private environment. Follow the build, verify the release at the same address and roll back to a previous image.
 
 [Architecture decision · 资源模型](docs/architecture/002-service-bindings.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
 
@@ -16,21 +16,25 @@ Preview an existing project, sign in and upload a source snapshot. When a build 
 node bin/deploypop.js deploy /path/to/app --local
 ```
 
-第一次按提示完成邮箱验证，检查上传清单和目标，输入 y 确认。以后在同一目录重复这条命令即可更新。已有可用会话时可以省略 `--local`。不需要 Git 远端、配置文件或预先创建应用。CLI 不在本地执行项目脚本。默认开发模式到源码排队为止。接入 [Build Agent](https://github.com/deploypop/server/blob/main/docs/build.md) 后，同一条命令会继续等待镜像交付，显示镜像摘要、耗时和依赖包缓存统计。自动发布与线上验收尚未接通。
+第一次按提示完成邮箱验证，检查上传清单和目标，输入 y 确认。以后在同一目录重复这条命令即可更新。已有可用会话时可以省略 `--local`。不需要 Git 远端、配置文件或预先创建应用。CLI 不在本地执行项目脚本。默认开发模式到源码排队为止。接入 [Build Agent](https://github.com/deploypop/server/blob/main/docs/build.md) 后，同一条命令会继续等待镜像交付，显示镜像摘要、耗时和依赖包缓存统计。同时启用 [Publisher 和 Gateway](https://github.com/deploypop/server/blob/main/docs/publisher.md) 后，同一条命令会等待验收并显示访问地址。
 
 | 需要做什么 | 在本仓库执行 |
 | --- | --- |
 | 仅本机预览 | `node bin/deploypop.js preview /path/to/app` |
 | 查版本 | `node bin/deploypop.js status /path/to/app` |
+| 看最近 100 次发布 | `node bin/deploypop.js history /path/to/app` |
+| 确认恢复到 v1 | `node bin/deploypop.js rollback 1 /path/to/app` |
 | 找到自己的应用 ID | `node bin/deploypop.js list` |
 | 换目录或换电脑后绑定原应用 | `node bin/deploypop.js link /path/to/app --app APP_ID` |
 | 解除本机绑定，保留服务端应用 | `node bin/deploypop.js unlink /path/to/app` |
 
 目录绑定和待重试请求号保存在用户主目录下的 `.deploypop/projects`，不写入项目，Token 只进系统凭据库。账号、服务或工作区改变时会停止上传。临时服务重建会清空服务端数据，重新使用旧项目时先解除本机绑定。网络中断后重跑原命令，未变的内容可以复用待确认请求。确认替换会在登记新版时取消尚未领取的构建或部署任务，之后即使新版上传失败，也不会自动恢复该任务。
 
-## 查看构建结果
+## 查看发布结果和恢复版本
 
-启用构建后，CLI 每隔约两秒查询一次已提交的版本，等待上限约 11 分钟。网络暂时中断时自动重查。等待结束或终端关闭后，使用 `node bin/deploypop.js status /path/to/app` 查询原版本即可。状态 `built` 表示平台已核对镜像摘要并排队等待部署，尚无在线地址。
+启用构建后，CLI 每隔约两秒查询一次已提交的版本，等待上限约 14 分钟。网络暂时中断时自动重查。等待结束或终端关闭后，使用 `node bin/deploypop.js status /path/to/app` 查询原版本即可。状态 `built` 表示平台已核对镜像摘要并排队等待部署。只有 `verified` 表示通过本次验收。
+
+更新失败时，查看最近验收通过的版本和原地址。试切换期间可能出现短暂错误。要恢复历史代码，用 `history` 找到已通过验收的版本，执行 `rollback 版本号` 并确认。平台用该版本的镜像创建一次新发布，原址重新验收。无需更改本地文件或重新构建，数据库和上传文件保持不变。
 
 当前支持静态目录、常规 npm Vite 项目和带 start 的 Node.js 服务。缺少 package-lock.json 时会尝试在独立沙箱临时解析公开 npm 依赖，保留锁文件更利于复现。安装钩子和构建命令需要能离线运行。Vite 默认读取 dist，Node.js 服务应监听环境变量 PORT。私有依赖、复杂工作区和包含符号链接的构建产物仍需适配。
 
