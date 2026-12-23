@@ -16,4 +16,4 @@ CLI 继续用 JavaScript 编写，负责本地预览、用户确认、上传和�
 
 历史面板绑定先保留。切换前暂停双写，逐项核对既有 ID、归属、域名、环境、数据和备份。不得按名称猜测映射或自动删除旧资源。确认新目标版本与业务数据后再切流。此变更只修订设计，未迁移任何应用。
 
-Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。邮箱登录、个人工作区和设备会话已接入，见[登录流程](https://github.com/deploypop/server/blob/main/docs/login.md)。上传已接入。目录绑定与待重试请求保存在项目之外，切换账号或服务时需要再次确认绑定。重复登记、丢失回执、换目录绑定和更新已经本地验证。排队只代表源码已接收，跨设备发布和旧版仍在线时的失败提示需待构建和发布器接通后验证。
+Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。邮箱登录、个人工作区和设备会话已接入，见[登录流程](https://github.com/deploypop/server/blob/main/docs/login.md)。上传已接入。目录绑定与待重试请求保存在项目之外，切换账号或服务时需要再次确认绑定。重复登记、丢失回执、换目录绑定和更新已经本地验证。启用 [Build Agent](https://github.com/deploypop/server/blob/main/docs/build.md) 后，CLI 继续按发布 ID 查询，直到镜像交付或构建失败。管理端核对镜像摘要并登记部署任务后返回 built，已验证指针保持不变。跨设备上线验收仍待发布器接通。

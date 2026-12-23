@@ -59,8 +59,15 @@ function binding(dir, root, me, origin) {
 }
 
 function summary(release, print) {
-  const phase = release.status === 'queued' ? '源码已校验，构建已排队，尚未上线。' : safe(release.status)
+  const phase = ({
+    queued: '源码已校验，构建已排队，尚未上线。',
+    building: '正在隔离构建。',
+    built: '镜像已交付，等待部署，尚未上线。',
+    failed: '发布失败 · ' + safe(release.error_code || 'UNKNOWN')
+  })[release.status] || safe(release.status)
   print('v' + release.ordinal + ' · ' + phase)
+  if (release.image_digest) print('镜像 ' + safe(release.image_digest))
+  if (release.build_ms) print('构建耗时 ' + release.build_ms + ' ms · 依赖缓存命中 ' + release.cache_hits + ' · 下载 ' + release.downloads)
   print('发布 ID ' + safe(release.release_id))
 }
 
@@ -107,7 +114,10 @@ export async function project(args, io) {
   const call = async (method, path, body, key) => {
     try { return await send(origin, method, path, body, token, key) }
     catch (err) {
-      if (key && err.retryable) return send(origin, method, path, body, token, key)
+      if ((key || method === 'GET') && err.retryable) {
+        await (io.wait || wait)(500)
+        return send(origin, method, path, body, token, key)
+      }
       throw err
     }
   }
@@ -145,7 +155,7 @@ export async function project(args, io) {
     }
     const resumed = state.pending && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime
     if (a?.active_release_id) {
-      if (!['queued', 'uploading'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
+      if (!['queued', 'uploading', 'built'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
       print('当前有未完成的发布 ' + a.active_release_id + (resumed ? '，将核对上次请求。' : '，新提交会替换尚未领取的任务。'))
     }
     if (!yes(await ask('确认上传以上文件？[y/N] '))) return print('已取消，未上传。')
@@ -185,8 +195,39 @@ export async function project(args, io) {
     delete state.pending
     save()
     print('应用 ' + a.app_id)
+    if (result.build_enabled && ['queued', 'building'].includes(result.status)) {
+      print('已提交，正在等待镜像交付。可用 deploypop status 查询进度。')
+      const until = Date.now() + 11 * 60 * 1000
+      let phase, failures = 0
+      while (['queued', 'building'].includes(result.status) && Date.now() < until) {
+        if (phase !== result.status) summary(result, print)
+        phase = result.status
+        await (io.wait || wait)(2000)
+        try {
+          result = await call('GET', 'releases/' + state.last)
+          failures = 0
+        } catch (err) {
+          if (!err.retryable) throw err
+          if (++failures >= 3) throw new Notice('已提交，暂时查不到构建结果。请用 deploypop status 查询，不需要重复上传。')
+          print('状态查询中断，正在重试。')
+          continue
+        }
+        if (result.release_id !== state.last || result.app_id !== state.app)
+          throw new Notice('发布目标不一致，请用 deploypop status 核对。')
+      }
+    }
     summary(result, print)
-    if (!['queued', 'building', 'deploying', 'verifying', 'verified'].includes(result.status))
+    if (result.status === 'failed') {
+      const advice = {
+        DEPENDENCY_FAILED: '请检查 npm 依赖清单、锁文件和公开依赖来源。',
+        BUILD_FAILED: '请检查安装脚本和 build 命令能否离线运行。',
+        OUTPUT_INVALID: '请检查构建产物、文件类型和输出目录。',
+        PUSH_FAILED: '镜像交付失败，请稍后重试。',
+        BUILD_TIMEOUT: '构建超时，请检查构建脚本。'
+      }
+      throw new Notice(advice[result.error_code] || '本次发布失败，请检查状态后重试。')
+    }
+    if (!['queued', 'building', 'built', 'deploying', 'verifying', 'verified'].includes(result.status))
       throw new Notice('本次上传未生效，请重新执行部署。')
   })
 }

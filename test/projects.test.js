@@ -125,3 +125,37 @@ test('restart after a lost registration response reuses the persisted request ke
   assert.ok(keys[0])
   assert.equal(new Set(keys).size, 1)
 })
+
+for (const phase of ['built', 'failed']) {
+  test('follow the accepted build through a lost poll to ' + phase, async t => {
+    const { root, io, me } = fixture(t)
+    const app_id = randomUUID()
+    const release_id = randomUUID()
+    const messages = []
+    let polls = 0, uploads = 0, release
+    io.print = value => messages.push(value)
+    io.wait = async () => {}
+    io.send = async (_, method, path, body) => {
+      if (path === 'me') return me
+      if (path === 'apps') return { app_id }
+      if (method === 'POST') return release = { ...body, app_id, release_id, ordinal: 1, status: 'waiting_upload' }
+      if (method === 'PUT') {
+        uploads++
+        return { ...release, status: 'queued', build_enabled: true }
+      }
+      assert.equal(path, 'releases/' + release_id)
+      if (++polls <= 2) throw Object.assign(Error('offline'), { retryable: true })
+      if (polls === 3) return { ...release, status: 'building' }
+      return { ...release, status: phase, image_digest: phase === 'built' ? 'sha256:' + 'a'.repeat(64) : undefined,
+        error_code: phase === 'failed' ? 'BUILD_FAILED' : undefined, cache_hits: 2, downloads: 1, build_ms: 312 }
+    }
+    const invocation = project(['deploy', root], io)
+    if (phase === 'failed') await assert.rejects(invocation, /安装脚本/)
+    else await invocation
+    assert.equal(uploads, 1)
+    assert.equal(polls, 4)
+    assert.ok(messages.some(line => line.includes('状态查询中断')))
+    assert.ok(messages.some(line => line.includes(phase === 'built' ? '镜像已交付' : 'BUILD_FAILED')))
+    assert.ok(!messages.some(line => line.includes('已上线')))
+  })
+}
