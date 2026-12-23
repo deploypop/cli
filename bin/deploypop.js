@@ -1,10 +1,13 @@
 #!/usr/bin/env node
+import { authCommand, help } from '../src/auth.js'
 import { preview } from '../src/preview.js'
 
 const args = process.argv.slice(2)
 const usage = 'Usage: deploypop [preview [directory]] [--json]\nLocal preview only. No build or upload.'
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(usage)
+  console.log(usage + '\n' + help)
+} else if (['login', 'whoami', 'sessions', 'logout'].includes(args[0])) {
+  await authCommand(args)
 } else {
   const json = args.includes('--json')
   const params = args.filter(arg => arg !== '--json')

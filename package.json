@@ -3,7 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "bin": { "deploypop": "./bin/deploypop.js" },
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test" }
+  "bin": {
+    "deploypop": "./bin/deploypop.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "2.1.3"
+  }
 }

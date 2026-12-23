@@ -16,4 +16,4 @@ CLI 继续用 JavaScript 编写，负责本地预览、用户确认、上传和�
 
 历史面板绑定先保留。切换前暂停双写，逐项核对既有 ID、归属、域名、环境、数据和备份。不得按名称猜测映射或自动删除旧资源。确认新目标版本与业务数据后再切流。此变更只修订设计，未迁移任何应用。
 
-Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。登录、上传与发布链路仍待接入。CLI 接入时需再测一次重复请求、换机更新和旧版仍在线时的失败提示。
+Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。邮箱登录、个人工作区和设备会话已接入，见[登录流程](https://github.com/deploypop/server/blob/main/docs/login.md)。上传与发布链路仍待接入。CLI 接入时需再测一次重复请求、换机更新和旧版仍在线时的失败提示。
