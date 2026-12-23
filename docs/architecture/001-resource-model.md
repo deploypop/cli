@@ -1,12 +1,14 @@
 # ADR 001 · DeployPop 资源归属与 Dokploy 映射
 
-**已采纳 · 2026 年 12 月 22 日**　适用于 CLI、服务端、平台数据库和 Dokploy 集成。本文记录设计约束，功能实现进度见 [README](../../README.md)。
+**历史决策 · 2026 年 12 月 22 日**　2026 年 12 月 23 日起，绑定和发布路径由 [ADR 002](002-service-bindings.md) 取代。以下保留原设计。
+
+原适用于 CLI、服务端、平台数据库和 Dokploy 集成。本文记录设计约束，功能实现进度见 [README](../../README.md)。
 
 **工作区拥有业务应用。每个已配置的独立业务应用独占一个 Dokploy Project。每个可独立部署的服务对应一个 Dokploy Application。** 发布新版本时复用原服务。
 
-![个人工作区中的工时工具和询价工具各有一个 Project。询价工具的 Web 服务绑定 Application，数据库与服务同属生产环境。](resource-model.svg)
+![个人工作区中的工时工具和询价工具各有一个 Project。询价工具的 Web 服务绑定 Application，数据库与服务同属生产环境。](001-dokploy.svg)
 
-[打开矢量原图](resource-model.svg) · 左侧沿实线看资源归属，沿虚线向右看对应的 Dokploy 资源。图中只展开询价工具。下方以已确认执行的第二次发布为例，首版每条 Release 最多关联一条 Deployment，尚未确认时留空。
+[打开矢量原图](001-dokploy.svg) · 左侧沿实线看资源归属，沿虚线向右看对应的 Dokploy 资源。图中只展开询价工具。下方以已确认执行的第二次发布为例，首版每条 Release 最多关联一条 Deployment，尚未确认时留空。
 
 ## 为什么按业务应用划分
 

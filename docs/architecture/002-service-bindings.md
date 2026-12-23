@@ -1,0 +1,19 @@
+# ADR 002 · CLI 通过 DeployPop 服务端发布
+
+2026 年 12 月 23 日 · 替代 [ADR 001](001-resource-model.md) 中每个 App 必须创建 Dokploy Project、每个 Service 绑定 Application 和直接通过面板提交 ZIP 的约定。保留工作区归属、应用 ID、原址更新、可选数据库以及 Release 和 Deployment 的区别。
+
+![资源归属与两次发布](resource-model.svg)
+
+## 客户端边界
+
+CLI 继续用 JavaScript 编写，负责本地预览、用户确认、上传和展示结果。Go 服务端独立维护[数据模型与架构](https://github.com/deploypop/server/blob/main/docs/architecture.md)。客户端只保存非敏感应用绑定，登录凭据单独保管。每次操作由服务端从身份和有效成员关系解析 App。客户端不能指定节点、镜像路径、探测地址或底层管理 ID。
+
+一个工作区可以拥有工时和询价两个应用。首版每个应用一个 production Web 服务，服务端按集群与 Swarm 服务 ID 绑定目标。复用服务和域名，发布不替换业务库。省去双写面板资源的同时，平台承担调度、观测、故障恢复和权限检查。
+
+更新询价工具时，登记 Release 后才上传源码。相同请求重试应返回原发布号，内容变化应报冲突。构建失败可以没有 Deployment，确认执行后才关联实际部署。访问入口需要核对本次版本。最近尝试、已验证发布和实际运行状态分别呈现。
+
+## 兼容与验收
+
+历史面板绑定先保留。切换前暂停双写，逐项核对既有 ID、归属、域名、环境、数据和备份。不得按名称猜测映射或自动删除旧资源。确认新目标版本与业务数据后再切流。此变更只修订设计，未迁移任何应用。
+
+Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。登录、上传与发布链路仍待接入。CLI 接入时需再测一次重复请求、换机更新和旧版仍在线时的失败提示。

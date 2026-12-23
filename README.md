@@ -2,7 +2,9 @@
 
 Publish an existing web app from its project folder.
 
-[Architecture decision · 资源模型](docs/architecture/001-resource-model.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
+[Architecture decision · 资源模型](docs/architecture/002-service-bindings.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
+
+[Go server](https://github.com/deploypop/server) · The CLI stays in this repository. The server owns resource bindings and release verification.
 
 **Status** · In development. No package is available to install yet.
 

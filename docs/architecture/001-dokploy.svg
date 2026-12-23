@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 740" width="960" height="740" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">DeployPop 首版资源模型与 Dokploy 映射</title>
+  <desc id="desc">示例用户通过成员身份管理个人工作区。工时工具、询价工具各占一个 Project。展开询价工具的生产环境，Web 服务绑定 Application，域名指向服务，数据库和服务同属环境。更新时在应用下新增 Release，在服务下关联本次 Deployment。</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; font-size: 23px; fill: #191919 }
+    .head { font-size: 28px; font-weight: 700 }
+    .app { font-weight: 650 }
+    .note { font-size: 20px; fill: #505050 }
+    .tree { fill: none; stroke: #252525; stroke-width: 2 }
+    .bind { fill: none; stroke: #707070; stroke-width: 1.6; stroke-dasharray: 6 6 }
+  </style>
+  <rect width="960" height="740" fill="white"/>
+  <text class="head" x="36" y="55">DeployPop</text>
+  <text class="head" x="602" y="55">Dokploy</text>
+  <path d="M36 76H924" stroke="#222"/>
+  <!-- One tree shows ownership. The right column names the corresponding resource. -->
+  <text x="36" y="124" class="app">个人工作区</text>
+  <text x="183" y="124" class="note">Workspace</text>
+  <text x="330" y="124" class="note">按成员角色授权</text>
+  <text x="602" y="124" class="note">无需创建对应的工作区</text>
+  <g class="tree">
+    <path d="M51 142V243H82M51 179H82"/>
+    <path d="M110 268V307H141"/>
+    <path d="M169 332V499H200M169 371H200"/>
+    <path d="M228 396V435H259"/>
+  </g>
+  <g class="bind">
+    <path d="M282 179H582M282 243H582"/>
+    <path d="M400 307H582M424 371H582M398 435H582M424 499H582"/>
+  </g>
+  <text x="96" y="187" class="app">工时工具</text>
+  <text x="224" y="187" class="note">App</text>
+  <text x="602" y="187" class="app">Project</text>
+  <text x="758" y="187">工时工具</text>
+  <text x="96" y="251" class="app">询价工具</text>
+  <text x="224" y="251" class="note">App</text>
+  <text x="602" y="251" class="app">Project</text>
+  <text x="758" y="251">询价工具</text>
+  <text x="155" y="315">生产环境</text>
+  <text x="270" y="315" class="note">production</text>
+  <text x="602" y="315">Environment</text>
+  <text x="214" y="379">Web 服务</text>
+  <text x="334" y="379" class="note">Service</text>
+  <text x="602" y="379">Application</text>
+  <text x="273" y="443">访问域名</text>
+  <text x="602" y="443">Domain</text>
+  <text x="214" y="507">业务数据库</text>
+  <text x="354" y="507" class="note">可选</text>
+  <text x="602" y="507">PostgreSQL</text>
+  <path d="M36 548H924" stroke="#222"/>
+  <!-- Show one confirmed execution, separately from the persistent resources. -->
+  <text x="36" y="598" class="head">询价工具更新到第二版</text>
+  <text x="36" y="652">应用下新增 Release</text>
+  <path class="bind" d="M280 644H582"/>
+  <text x="602" y="652">服务下新增 Deployment</text>
+  <text x="36" y="704" class="note">复用原来的 Project 和 Application，访问地址不变，数据库保留。</text>
+</svg>
