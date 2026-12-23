@@ -1,59 +1,143 @@
-import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { openSync, closeSync, fstatSync, readSync, lstatSync, readdirSync, realpathSync, constants } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import ignore from 'ignore'
+import { zipSync } from 'fflate'
 
-const generated = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'vendor', '__pycache__'])
-const database = /\.(?:db|sqlite[23]?)(?:-wal|-shm|-journal)?$/i
-const excluded = /(?:^id_(?:rsa|ed25519)|credential|secret|^service[-_]?account|^auth\.json$|\.(?:env|pem|crt|key|pfx|p12|kdbx|sql|dump|bak|log|zip|tar|gz)$)/i
+export class PreviewError extends Error {}
 
-function classify(files, root) {
-  if (files.some(name => /^(?:Dockerfile|(?:docker-)?compose\.ya?ml|requirements\.txt|pyproject\.toml|go\.mod|pom\.xml)$/i.test(name)))
-    throw Error('Mixed or unsupported runtime. Choose a single static, Vite or Node.js folder.')
-  if (files.includes('package.json')) {
-    const manifest = join(root, 'package.json')
-    if (lstatSync(manifest).size > 1024 * 1024) throw Error('package.json is too large to inspect.')
-    let pkg
-    try { pkg = JSON.parse(readFileSync(manifest, 'utf8')) }
-    catch { throw Error('Cannot parse package.json.') }
-    if (pkg?.workspaces) throw Error('Select one app inside this workspace.')
-    const vite = !!(pkg?.devDependencies?.vite || pkg?.dependencies?.vite)
-    const start = typeof pkg?.scripts?.start === 'string' && pkg.scripts.start.trim()
-    if (vite && start) throw Error('Both Vite and a start script were found. Clarify the runtime first.')
-    if (vite && files.includes('index.html') && typeof pkg.scripts?.build === 'string' && /\bvite\s+build\b/.test(pkg.scripts.build))
-      return 'vite'
-    if (!vite && start) return 'node'
-    throw Error('Expected a Vite build with index.html or a Node.js start script.')
+const generated = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'vendor', '__pycache__', 'target'])
+const database = /\.(?:db|db3|sqlite[23]?)(?:-wal|-shm|-journal)?$/i
+const excluded = /(?:^id_(?:rsa|ed25519|ecdsa|dsa)|credentials?|secrets?\.(?:json|ya?ml|txt|toml|ini)|^service[-_]?account|^(?:auth\.json|kubeconfig|netrc|passwords?\.txt|keystore|token\.json)$|(?:^|\.)env(?:\.|$)|\.(?:pem|crt|key|ppk|der|p8|pfx|p12|kdbx|jks|sql|dump|bak|log|zip|tar|gz|tgz|7z|rar)$)/i
+const risks = [
+  ['私钥', /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/],
+  ['访问令牌', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|xox[baprs]-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AKID[A-Za-z0-9]{30,}|[a-f0-9-]{36}\.[a-f0-9]{64})\b/],
+  ['连接凭据', /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s/:@]+:[^\s/@]+@/i],
+  ['硬编码凭据', /(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|secret[_-]?key|\bsecret|\btoken)["']?\s*[:=]\s*["'][^"'$\s]{8,}["']/i],
+  ['明文令牌', /(?:^|\n)[ \t]*(?:export[ \t]+)?[\w-]*(?:token|password|secret|api[_-]?key)\s*=\s*["']?[A-Za-z0-9+_./=-]{8,}/i],
+  ['授权头', /\bBearer\s+[A-Za-z0-9._~-]{24,}/i]
+]
+const maxBytes = 150 * 1024 * 1024
+const sha = data => createHash('sha256').update(data).digest('hex')
+
+function classify(files, manifest, selected) {
+  let pkg = {}
+  if (manifest) {
+    try { pkg = JSON.parse(manifest.toString('utf8')) }
+    catch { throw new PreviewError('Cannot parse package.json.') }
   }
-  if (files.includes('index.html')) return 'static'
-  throw Error('No supported entry point. Choose a project folder with index.html or package.json.')
+  const vite = !!(pkg?.devDependencies?.vite || pkg?.dependencies?.vite)
+  const start = typeof pkg?.scripts?.start === 'string' && pkg.scripts.start.trim()
+  const build = typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim()
+  const html = files.includes('index.html')
+  if (selected) {
+    if ((selected === 'static' && html) || (selected === 'node' && start) ||
+        (selected === 'vite' && html && vite && build)) return selected
+    throw new PreviewError('所选类型缺少入口或运行脚本，请检查目录。')
+  }
+  if (pkg?.workspaces) throw new PreviewError('Select one app inside this workspace. 请指定应用子目录。')
+  if (vite && start) throw new PreviewError('Multiple runtime options. 请用 --runtime vite 或 --runtime node 选择。')
+  if (start) return 'node'
+  if (vite && html && build) return 'vite'
+  if (files.some(name => /^(?:Dockerfile|(?:docker-)?compose\.ya?ml|requirements\.txt|pyproject\.toml|go\.mod|pom\.xml)$/i.test(name)))
+    throw new PreviewError('Mixed runtime. 请选择子目录或指定 --runtime static。')
+  if (html && !pkg?.scripts?.build && !vite) return 'static'
+  throw new PreviewError('No supported entry point. 请指定包含 index.html、Vite 构建脚本或 Node start 的目录。')
 }
 
-// This is a local inventory only. It never runs project code or creates an archive.
-export function preview(dir) {
+// Only use bytes read from the inspected file descriptor, never reopen files to build the ZIP.
+function read(path, limit) {
+  const before = lstatSync(path)
+  if (!before.isFile() || before.nlink !== 1 || realpathSync(path) !== path)
+    throw new PreviewError('文件不是独立普通文件，已停止：' + JSON.stringify(path))
+  if (before.size > limit) throw new PreviewError('文件或项目超出大小限制：' + JSON.stringify(path))
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || before.dev !== st.dev || before.ino !== st.ino || before.size !== st.size ||
+        realpathSync(path) !== path) throw new PreviewError('文件已变化，请重新预览。')
+    const data = Buffer.allocUnsafe(st.size)
+    for (let offset = 0; offset < data.length;) {
+      const n = readSync(fd, data, offset, data.length - offset, null)
+      if (!n) throw new PreviewError('文件已变化，请重新预览。')
+      offset += n
+    }
+    const after = fstatSync(fd)
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.nlink !== 1) throw new PreviewError('文件已变化，请重新预览。')
+    return data
+  } finally { closeSync(fd) }
+}
+
+function collect(dir, selected, pack) {
   const root = realpathSync(dir)
-  if (!lstatSync(root).isDirectory()) throw Error('Choose a directory.')
-  const files = [], warnings = new Set()
-  let skipped = 0, bytes = 0, visited = 0
-  function walk(prefix, depth) {
-    if (depth > 32) throw Error('Folder nesting exceeds the preview limit.')
-    for (const item of readdirSync(join(root, prefix), { withFileTypes: true })) {
-      if (++visited > 20000) throw Error('Too many entries. Select a smaller app directory.')
+  if (!lstatSync(root).isDirectory()) throw new PreviewError('Choose a directory.')
+  const files = [], omitted = [], warnings = new Set(), names = new Set()
+  const entries = Object.create(null)
+  let bytes = 0, visited = 0, manifest
+  function walk(prefix, depth, rules) {
+    if (depth > 32) throw new PreviewError('Folder nesting exceeds the preview limit.')
+    const current = resolve(root, prefix)
+    if (realpathSync(current) !== current) throw new PreviewError('目录已变化，请重新预览。')
+    const items = readdirSync(current, { withFileTypes: true })
+    const active = [...rules]
+    for (const name of ['.gitignore', '.deploypopignore']) {
+      if (items.some(i => i.name === name)) {
+        const text = read(join(current, name), 1024 * 1024).toString('utf8')
+        active.push({ prefix, match: ignore({ ignorecase: false }).add(text) })
+      }
+    }
+    for (const item of items) {
+      if (++visited > 20000) throw new PreviewError('Too many entries. Select a smaller app directory.')
       const name = item.name
       const path = prefix + name
+      const lower = name.toLowerCase()
+      const isDir = item.isDirectory()
+      const localData = database.test(name) || /^(?:uploads|storage)$/i.test(name)
+      if (localData) warnings.add('Possible local data. Decide how to persist it before deployment.')
       if (item.isSymbolicLink() && /^(?:package\.json|index\.html|Dockerfile)$/i.test(name))
-        throw Error('Project entry points must be regular files.')
-      if (database.test(name) || /^(?:uploads|storage)$/i.test(name))
-        warnings.add('Possible local data. Decide how to persist it before deployment.')
-      if (item.isSymbolicLink() || name.startsWith('.') || generated.has(name) ||
-          database.test(name) || excluded.test(name) || /^(?:uploads|storage)$/i.test(name) ||
-          /[\x00-\x1f\x7f\\]/.test(name)) { skipped++; continue }
-      if (item.isDirectory()) { walk(path + '/', depth + 1); continue }
-      if (!item.isFile()) { skipped++; continue }
-      if (prefix && name === 'package.json') throw Error('Nested package.json found. Select a single project directory.')
-      bytes += lstatSync(join(root, path)).size
+        throw new PreviewError('Project entry points must be regular files.')
+      let reason
+      if (item.isSymbolicLink() || (!isDir && !item.isFile())) reason = '链接或特殊文件'
+      else if (name.startsWith('.') && !['.well-known', '.nvmrc', '.node-version'].includes(name)) reason = '隐藏文件'
+      else if (generated.has(lower) && isDir) reason = '依赖或生成目录'
+      else if (localData || excluded.test(name)) reason = '敏感文件或本地数据'
+      else if (/[\x00-\x1f\x7f\\:\uFFFD]/.test(name) || name === '__proto__') reason = '不安全路径'
+      else if (active.some(r => r.match.ignores(path.slice(r.prefix.length) + (isDir ? '/' : '')))) reason = '忽略规则'
+      if (reason) { omitted.push({ path, reason }); continue }
+      if (isDir) { walk(path + '/', depth + 1, active); continue }
+      if (prefix && name === 'package.json' && !selected) throw new PreviewError('Nested package.json found. 请选择应用子目录或明确 --runtime。')
+      const key = path.normalize('NFC').toLowerCase()
+      if (names.has(key)) throw new PreviewError('文件名归一化后冲突：' + JSON.stringify(path))
+      names.add(key)
+      if (names.size > 10000) throw new PreviewError('项目超过 10000 个文件，请排除生成文件。')
+      const data = read(join(root, path), Math.min(maxBytes - bytes, path === 'package.json' ? 1048576 : maxBytes))
+      const text = data.toString('latin1')
+      for (const [type, pattern] of risks) {
+        const at = text.search(pattern)
+        if (at >= 0) {
+          let line = 1
+          for (let i = 0; i < at; i++) if (data[i] === 10) line++
+          if (data[at] === 10) line++
+          throw new PreviewError('检测到' + type + '，已阻止上传：' + JSON.stringify(path) + ':' + line + '。请移除凭据或排除此文件。')
+        }
+      }
+      if (path === 'package.json') manifest = data
+      bytes += data.length
       files.push(path)
+      if (pack) entries[path] = data
     }
   }
-  walk('', 0)
-  const runtime = classify(files, root)
-  return { root, runtime, files: files.sort(), bytes, skipped, warnings: [...warnings] }
+  walk('', 0, [])
+  files.sort()
+  const runtime = classify(files, manifest, selected)
+  const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings] }
+  if (!pack) return report
+  const sorted = Object.create(null)
+  for (const path of files) sorted[path] = entries[path]
+  const zip = Buffer.from(zipSync(sorted, { level: 6, mtime: new Date(2000, 0, 1) }))
+  if (zip.length > 25 * 1024 * 1024) throw new PreviewError('ZIP 超过 25 MiB，请用 .deploypopignore 排除非必要文件。')
+  return { ...report, zip, digest: sha(zip) }
 }
+
+export const preview = (dir, selected) => collect(dir, selected, false)
+export const snapshot = (dir, selected) => collect(dir, selected, true)

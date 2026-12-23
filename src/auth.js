@@ -20,7 +20,7 @@ function endpoint(value) {
   return url.origin
 }
 
-function terminal() {
+export function terminal() {
   let muted = false
   const output = new Writable({
     write(chunk, encoding, done) {
@@ -48,19 +48,31 @@ function terminal() {
   }
 }
 
-async function request(origin, method, path, data, token) {
+export async function request(origin, method, path, data, token, key) {
+  const binary = Buffer.isBuffer(data)
+  const publish = /^(apps|releases)(\/|$)/.test(path)
   const headers = { Accept: 'application/json' }
-  if (data) headers['Content-Type'] = 'application/json'
+  if (data) headers['Content-Type'] = binary ? 'application/zip' : 'application/json'
+  if (key) headers['Idempotency-Key'] = key
   if (token) headers.Authorization = 'Bearer ' + token
   let response
   try {
     response = await fetch(origin + '/v1/' + path, {
-      method, headers, redirect: 'error', signal: AbortSignal.timeout(15000),
-      body: data ? JSON.stringify(data) : undefined
+      method, headers, redirect: 'error', signal: AbortSignal.timeout(binary ? 310000 : 15000),
+      body: binary ? data : data ? JSON.stringify(data) : undefined
     })
-  } catch { throw new Notice('无法连接登录服务，请检查服务地址和网络。') }
+  } catch { throw Object.assign(new Notice('网络连接中断，请稍后重试。'), { retryable: true }) }
   if (!response.ok) {
-    const message = {
+    const message = (publish && ({
+      400: '项目或请求信息不完整。',
+      404: '找不到应用或发布记录。请核对账号、服务地址和目录绑定。',
+      409: '应用的发布状态已变化，请重新执行 deploypop deploy 确认。',
+      410: '上传已过期，请重新执行 deploypop deploy。',
+      413: '项目包超过大小限制。',
+      422: '归档内容与登记信息不符，或包含不支持的文件。请重新预览。',
+      429: '上传或构建队列繁忙，请稍后再试。',
+      503: '上传服务暂不可用，请稍后重试。'
+    })[response.status]) || {
       400: '请检查邮箱和输入格式。',
       401: '会话无效或已过期，请重新登录。',
       403: '撤销其他设备需要最近 5 分钟内登录。请先退出当前设备，再重新登录。',
@@ -68,12 +80,15 @@ async function request(origin, method, path, data, token) {
       429: '请求过于频繁，请稍后再试。',
       503: '登录服务暂不可用，请稍后再试。'
     }[response.status] || '请求失败，请稍后重试。'
-    throw Object.assign(new Notice(message), { status: response.status })
+    throw Object.assign(new Notice(message), { status: response.status, retryable: response.status >= 500 })
   }
-  if (response.status !== 204) return response.json()
+  if (response.status !== 204) {
+    try { return await response.json() }
+    catch { throw Object.assign(new Notice('服务响应不完整，请重试。'), { retryable: true }) }
+  }
 }
 
-function safe(value) {
+export function safe(value) {
   return String(value).replace(/[\p{Cc}\p{Cf}]/gu, '')
 }
 function show(me, print) {
@@ -118,14 +133,7 @@ async function signIn(origin, ask, send, print) {
   throw new Notice('验证未通过，请重新登录。')
 }
 
-export async function runAuth(args, { vault, ask, print, send = request }) {
-  const [cmd, flag, value] = args
-  const target = cmd === 'logout' && flag === '--device' && args.length === 3 && idPattern.test(value)
-  const login = cmd === 'login' && ((flag === '--local' && args.length === 2) ||
-    (flag === '--api' && args.length === 3) || args.length === 1)
-  if (!login && !target && !(args.length === 1 && ['whoami', 'sessions', 'logout'].includes(cmd)))
-    throw new Notice(help)
-
+export function credentials(vault) {
   let saved
   try {
     const raw = vault.getPassword()
@@ -135,6 +143,18 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
     }
   } catch { throw new Notice('无法读取系统凭据库，请先解锁。不会改用明文文件。') }
 
+  return saved
+}
+
+export async function runAuth(args, { vault, ask, print, send = request }) {
+  const [cmd, flag, value] = args
+  const target = cmd === 'logout' && flag === '--device' && args.length === 3 && idPattern.test(value)
+  const login = cmd === 'login' && ((flag === '--local' && args.length === 2) ||
+    (flag === '--api' && args.length === 3) || args.length === 1)
+  if (!login && !target && !(args.length === 1 && ['whoami', 'sessions', 'logout'].includes(cmd)))
+    throw new Notice(help)
+
+  const saved = credentials(vault)
   if (saved) {
     const { origin, token } = saved
     try {
@@ -148,7 +168,9 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
       } else {
         if (login && flag && endpoint(flag === '--local' ? local : value) !== origin)
           throw new Notice('当前已登录其他服务。请先执行 deploypop logout。')
-        show(await send(origin, 'GET', 'me', null, token), print)
+        const me = await send(origin, 'GET', 'me', null, token)
+        show(me, print)
+        if (login) return { origin, token, me }
       }
       return
     } catch (err) {
@@ -175,13 +197,18 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
     throw new Notice('无法保存至系统凭据库，已撤销新会话。请先解锁凭据库。')
   }
   show(result, print)
+  return { origin, token: result.token, me: result }
+}
+
+export async function keyring() {
+  const { Entry } = await import('@napi-rs/keyring')
+  return new Entry('deploypop.cli', 'current', { linux: { store: 'secret-service' } })
 }
 
 export async function authCommand(args) {
   const io = terminal()
   try {
-    const { Entry } = await import('@napi-rs/keyring')
-    const vault = new Entry('deploypop.cli', 'current', { linux: { store: 'secret-service' } })
+    const vault = await keyring()
     await runAuth(args, { vault, ask: io.ask, print: console.log })
   } catch (err) {
     console.error(err instanceof Notice ? err.message : '登录操作失败，请检查 CLI 依赖和系统凭据库。')

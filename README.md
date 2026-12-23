@@ -1,12 +1,32 @@
 # DeployPop CLI
 
-Preview an existing project and sign in to a DeployPop server. Upload and deployment are still in development.
+Preview an existing project, sign in and upload a source snapshot. A queued build is the current endpoint. Live deployment is still in development.
 
 [Architecture decision · 资源模型](docs/architecture/002-service-bindings.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
 
 [Go server](https://github.com/deploypop/server) · The CLI stays in this repository. The server owns resource bindings and release verification.
 
 **Status** · In development. No package is available to install yet.
+
+## 从已有项目发起部署
+
+在 [server](https://github.com/deploypop/server) 目录用 `make dev` 启动临时服务。在本仓库用 Node.js 20 或更高版本执行一次 `npm ci --ignore-scripts`，然后运行下方命令，把路径换成你的项目目录。
+
+```sh
+node bin/deploypop.js deploy /path/to/app --local
+```
+
+第一次按提示完成邮箱验证，检查上传清单和目标，输入 y 确认。以后在同一目录重复这条命令即可更新。已有可用会话时可以省略 `--local`。不需要 Git 远端、配置文件或预先创建应用。命令不会运行项目脚本。当前只接到源码校验和排队，尚无在线地址。
+
+| 需要做什么 | 在本仓库执行 |
+| --- | --- |
+| 仅本机预览 | `node bin/deploypop.js preview /path/to/app` |
+| 查版本 | `node bin/deploypop.js status /path/to/app` |
+| 找到自己的应用 ID | `node bin/deploypop.js list` |
+| 换目录或换电脑后绑定原应用 | `node bin/deploypop.js link /path/to/app --app APP_ID` |
+| 解除本机绑定，保留服务端应用 | `node bin/deploypop.js unlink /path/to/app` |
+
+目录绑定和待重试请求号保存在用户主目录下的 `.deploypop/projects`，不写入项目，Token 只进系统凭据库。账号、服务或工作区改变时会停止上传。临时服务重建会清空服务端数据，重新使用旧项目时先解除本机绑定。网络中断后重跑原命令，未变的内容可以复用待确认请求。确认替换会在登记新版时取消未被领取的旧任务，之后即使新版上传失败，也不会自动恢复该任务。
 
 ## Sign in · 邮箱登录
 
@@ -42,22 +62,16 @@ node bin/deploypop.js preview /path/to/my-web-app --json
 
 The preview lists candidate files and their total size. It recognizes plain HTML sites, conventional Vite projects and Node.js projects with a start script. It reads package metadata without running scripts, building, archiving or uploading anything.
 
-The filters use file names. They skip hidden entries, common local data, generated folders and symbolic links. They do not interpret ignore files or detect credentials embedded in source code. Treat the listing as a draft and review it locally.
+预览和上传共用同一套规则。静态站需要根目录 index.html，Vite 项目还需要 vite 依赖和 build 脚本，Node 项目需要 start 脚本。多项目仓库可直接传应用子目录，入口有歧义时给 preview 或 deploy 加 `--runtime static`、`--runtime vite` 或 `--runtime node`。已有静态产物可直接选择 dist 为根目录。
 
-## Proposed first run after deployment support lands
-
-```sh
-cd my-web-app
-deploypop
-```
-
-Review the project root, upload list, build settings, required environment variable names, and destination. Confirm to upload. A successful run should print a verified HTTPS URL.
-
-Run the same command from that folder to update the app at its existing URL. Use `deploypop status` to check the latest deployment.
+- 读取各层 .gitignore 和 .deploypopignore。任一规则集排除的文件均不上传。忽略规则不能把强制排除的文件加回来。
+- 排除依赖目录、生成目录、大多数隐藏文件、链接、常见密钥、数据库、日志和本地上传目录。检查常见凭据格式，命中会阻止上传，只报告位置和类别。仍需自行检查清单和代码内容。
+- 确认后重新核对快照。项目在确认期间变化时停止。默认限制为 ZIP 25 MiB、展开 150 MiB、10,000 个文件、32 层目录。ZIP 只在内存生成，重试时从头传送。
 
 ## First milestone
 
 - [x] Preview the upload locally. Exclude secrets, local databases, dependencies, and build caches. Cancel without uploading.
+- [x] Bind an app and submit a checked ZIP to the build queue.
 - [ ] Deploy a static site, a Vite app, and a Node.js HTTP service from separate folders without requiring a Git remote.
 - [ ] Check the new revision on a second device. A successful response from the previous revision must never count as success.
 - [ ] Update the Node.js app and verify that an existing test record in PostgreSQL survives.

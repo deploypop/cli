@@ -1,0 +1,222 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathSync, statSync, closeSync, unlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
+import { Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
+import { snapshot, PreviewError } from './preview.js'
+
+export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|node] [--local | --api https://HOST]
+deploypop list
+deploypop link [directory] --app APP_ID
+deploypop unlink [directory]
+deploypop status [directory]`
+
+const validID = value => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+const yes = answer => /^(yes|y|是)$/i.test(answer)
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+function parse([cmd, ...args]) {
+  const options = { cmd, login: ['login'] }
+  while (args.length) {
+    const arg = args.shift()
+    if (arg === '--runtime' && cmd === 'deploy' && !options.runtime && ['static', 'node', 'vite'].includes(args[0]))
+      options.runtime = args.shift()
+    else if (arg === '--app' && cmd === 'link' && !options.app && validID(args[0])) options.app = args.shift()
+    else if (arg === '--local' && options.login.length === 1) options.login.push(arg)
+    else if (arg === '--api' && args[0] && options.login.length === 1) options.login.push(arg, args.shift())
+    else if (!arg.startsWith('-') && cmd !== 'list' && !options.dir) options.dir = arg
+    else throw new Notice(projectHelp)
+  }
+  if (cmd === 'link' && !options.app) throw new Notice(projectHelp)
+  return options
+}
+
+function localPath(dir, root) {
+  return join(dir, createHash('sha256').update(root).digest('hex') + '.json')
+}
+
+function binding(dir, root, me, origin) {
+  const path = localPath(dir, root)
+  const owner = { origin, user: me.user_id, workspace: me.workspace_id }
+  const st = statSync(root, { bigint: true })
+  const folder = st.dev + '-' + st.ino
+  let state = { ...owner, folder }
+  try {
+    state = JSON.parse(readFileSync(path, 'utf8'))
+    if (Object.keys(owner).some(k => state[k] !== owner[k]))
+      throw new Notice('该目录属于另一个账号或服务，已停止。请切回原账号或执行 deploypop unlink 解除本机绑定。')
+    if (state.app && !validID(state.app)) throw new Notice('绑定记录格式错误。')
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  function save() {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const tmp = path + '.' + randomUUID()
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600, flag: 'wx', flush: true })
+    renameSync(tmp, path)
+  }
+  return { state, save, folder, path }
+}
+
+function summary(release, print) {
+  const phase = release.status === 'queued' ? '源码已校验，构建已排队，尚未上线。' : safe(release.status)
+  print('v' + release.ordinal + ' · ' + phase)
+  print('发布 ID ' + safe(release.release_id))
+}
+
+// The same key always refers to the same immutable snapshot. A lost PUT
+// response is reconciled against the server before another byte is sent.
+async function deliver(call, release, zip) {
+  const path = 'releases/' + release.release_id
+  for (let i = 0; i < 3; i++) {
+    if (release.status === 'waiting_upload') {
+      try { return await call('PUT', path + '/source', zip) }
+      catch (err) { if (!err.retryable && err.status !== 409) throw err }
+    } else if (release.status !== 'uploading') return release
+    await wait(250 * (i + 1))
+    release = await call('GET', path)
+  }
+  if (['uploading', 'waiting_upload'].includes(release.status))
+    throw new Notice('上传尚未确认，请稍后在同一目录重新执行 deploypop deploy。')
+  return release
+}
+
+export async function project(args, io) {
+  const { cmd, dir, app, runtime, login } = parse(args)
+  const { ask, print, send = request } = io
+  const root = cmd === 'list' ? null : realpathSync(dir || '.')
+  const db = io.dir || join(homedir(), '.deploypop', 'projects')
+  if (cmd === 'unlink') {
+    const path = localPath(db, root)
+    return locked(db, path, async () => {
+      if (!yes(await ask('仅解除 ' + JSON.stringify(root) + ' 的本机绑定？服务端应用将保留 [y/N] '))) return print('已取消。')
+      try { unlinkSync(path) } catch (err) { if (err.code !== 'ENOENT') throw err }
+      print('本机绑定已解除。')
+    })
+  }
+  const snap = cmd === 'deploy' ? snapshot(root, runtime) : null
+  if (snap) {
+    print('项目 ' + JSON.stringify(root) + ' · ' + snap.runtime)
+    for (const file of snap.files) print('  + ' + JSON.stringify(file))
+    for (const skip of snap.omitted) print('  - ' + JSON.stringify(skip.path) + ' · ' + skip.reason)
+    print(snap.files.length + ' 个文件，' + snap.bytes + ' 字节，ZIP ' + snap.zip.length + ' 字节。')
+    for (const warning of snap.warnings) print(warning)
+    print('请检查清单，自动扫描可能遗漏写在源码中的凭据。')
+  }
+  const { origin, token, me } = await runAuth(login, io)
+  const call = async (method, path, body, key) => {
+    try { return await send(origin, method, path, body, token, key) }
+    catch (err) {
+      if (key && err.retryable) return send(origin, method, path, body, token, key)
+      throw err
+    }
+  }
+  if (cmd === 'list') {
+    const apps = await call('GET', 'apps')
+    for (const a of apps) print(a.app_id + '  ' + safe(a.name))
+    if (!apps.length) print('当前工作区还没有应用。')
+    return
+  }
+  const { state, save, folder, path } = binding(db, root, me, origin)
+  if (state.folder !== folder && cmd !== 'link') throw new Notice('此路径的目录已更换，请先用 link 明确绑定目标。')
+  if (cmd === 'status') {
+    if (!state.app) throw new Notice('本目录还没有绑定应用。')
+    const a = await call('GET', 'apps/' + state.app)
+    print(safe(a.name) + ' · ' + a.app_id)
+    const id = a.active_release_id || state.last
+    if (id) summary(await call('GET', 'releases/' + id), print)
+    else print('当前无进行中的发布。')
+    return
+  }
+  return locked(db, path, async () => {
+    const fresh = binding(db, root, me, origin)
+    if (JSON.stringify(fresh.state) !== JSON.stringify(state) || fresh.folder !== folder)
+      throw new Notice('目录或绑定已变化，请重新执行命令。')
+    const target = app || state.app
+    let a = target && await call('GET', 'apps/' + target)
+    if (target && a?.app_id !== target) throw new Notice('目标应用不一致，已停止。')
+    const name = state.name || basename(root)
+    print('服务 ' + origin + ' · ' + (a ? safe(a.name) + ' · ' + a.app_id : '新建 ' + safe(name)))
+    if (cmd === 'link') {
+      if (!yes(await ask('将本目录绑定到该应用？不会上传文件 [y/N] '))) return print('已取消。')
+      Object.assign(state, { folder, app: a.app_id, pending: undefined, last: undefined })
+      save()
+      return print('绑定完成。')
+    }
+    const resumed = state.pending && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime
+    if (a?.active_release_id) {
+      if (!['queued', 'uploading'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
+      print('当前有未完成的发布 ' + a.active_release_id + (resumed ? '，将核对上次请求。' : '，新提交会替换尚未领取的任务。'))
+    }
+    if (!yes(await ask('确认上传以上文件？[y/N] '))) return print('已取消，未上传。')
+    const check = snapshot(root, runtime)
+    if (check.digest !== snap.digest || check.runtime !== snap.runtime) throw new Notice('确认期间项目文件发生变化，请重新预览。')
+    if (!a) {
+      state.createKey ??= randomUUID()
+      state.name = name
+      save()
+      a = await call('POST', 'apps', { name }, state.createKey)
+      if (!validID(a.app_id)) throw new Notice('应用响应无效。')
+      state.app = a.app_id
+      save()
+    }
+    if (!resumed) {
+      state.pending = { key: randomUUID(), sha: snap.digest, runtime: snap.runtime, replace: a.active_release_id }
+      save()
+    }
+    const pending = state.pending
+    let result
+    try {
+      result = await call('POST', 'apps/' + a.app_id + '/releases', {
+        runtime: snap.runtime, source_sha256: snap.digest, size_bytes: snap.zip.length,
+        replace_release_id: pending.replace
+      }, pending.key)
+      if (!validID(result.release_id) || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
+        throw new Notice('发布目标或内容不一致，已停止。')
+      const expected = result.release_id
+      result = await deliver(call, result, snap.zip)
+      if (result.release_id !== expected || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
+        throw new Notice('上传结果与目标不一致，请用 deploypop status 核对。')
+    } catch (err) {
+      if ([409, 410].includes(err.status)) { delete state.pending; save() }
+      throw err
+    }
+    state.last = result.release_id
+    delete state.pending
+    save()
+    print('应用 ' + a.app_id)
+    summary(result, print)
+    if (!['queued', 'building', 'deploying', 'verifying', 'verified'].includes(result.status))
+      throw new Notice('本次上传未生效，请重新执行部署。')
+  })
+}
+
+async function locked(db, path, action) {
+  mkdirSync(db, { recursive: true, mode: 0o700 })
+  let lock
+  try { lock = openSync(path + '.lock', 'wx', 0o600) }
+  catch (err) {
+    if (err.code === 'EEXIST') throw new Notice('目录正在进行另一操作。若上次进程异常终止，确认已退出后移除此锁：' + path + '.lock')
+    throw err
+  }
+  try {
+    return await action()
+  } finally {
+    closeSync(lock)
+    unlinkSync(path + '.lock')
+  }
+}
+
+export async function projectCommand(args) {
+  if (!process.stdin.isTTY && ['deploy', 'link', 'unlink'].includes(args[0])) {
+    console.error('请在交互终端确认项目与目标。')
+    process.exitCode = 1
+    return
+  }
+  const io = terminal()
+  try { await project(args, { vault: args[0] === 'unlink' ? null : await keyring(), ask: io.ask, print: console.log }) }
+  catch (err) {
+    console.error(err instanceof Notice || err instanceof PreviewError ? safe(err.message) : '操作失败，请检查目录、凭据库或网络。')
+    process.exitCode = 1
+  } finally { io.close() }
+}

@@ -1,25 +1,32 @@
 #!/usr/bin/env node
 import { authCommand, help } from '../src/auth.js'
+import { projectCommand, projectHelp } from '../src/projects.js'
 import { preview } from '../src/preview.js'
 
 const args = process.argv.slice(2)
-const usage = 'Usage: deploypop [preview [directory]] [--json]\nLocal preview only. No build or upload.'
+const usage = 'Usage: deploypop [preview [directory]] [--json] [--runtime static|vite|node]\nLocal preview only. No build or upload.'
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(usage + '\n' + help)
+  console.log(usage + '\n' + help + '\n' + projectHelp)
+} else if (['deploy', 'list', 'link', 'unlink', 'status'].includes(args[0])) {
+  await projectCommand(args)
 } else if (['login', 'whoami', 'sessions', 'logout'].includes(args[0])) {
   await authCommand(args)
 } else {
   const json = args.includes('--json')
   const params = args.filter(arg => arg !== '--json')
   try {
+    const at = params.indexOf('--runtime')
+    const runtime = at < 0 ? undefined : params.splice(at, 2)[1]
+    if (at >= 0 && !['static', 'node', 'vite'].includes(runtime)) throw Error(usage)
     if (params.length > 2 || (params.length && params[0] !== 'preview') || params[1]?.startsWith('-'))
       throw Error(usage)
-    const result = preview(params[1] ?? '.')
+    const result = preview(params[1] ?? '.', runtime)
     if (json) console.log(JSON.stringify(result, null, 2))
     else {
       console.log('DeployPop · local preview only\nProject:', JSON.stringify(result.root))
       console.log('Detected:', result.runtime)
       for (const file of result.files) console.log('  ' + JSON.stringify(file))
+      for (const skip of result.omitted) console.log('  - ' + JSON.stringify(skip.path), skip.reason)
       console.log(result.files.length, 'files,', result.bytes, 'bytes,', result.skipped, 'entries skipped.')
       for (const warning of result.warnings) console.log('Review:', warning)
       console.log('No build or upload. Review files for secrets before sharing.')

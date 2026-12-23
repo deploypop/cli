@@ -1,0 +1,127 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { unzipSync } from 'fflate'
+import { snapshot } from '../src/preview.js'
+import { project } from '../src/projects.js'
+
+function fixture(t) {
+  const base = mkdtempSync(join(tmpdir(), 'dp-project-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const root = join(base, 'example')
+  mkdirSync(root)
+  const put = (name, bytes) => writeFileSync(join(root, name), bytes)
+  put('index.html', 'first')
+  const token = randomUUID() + '.' + 'a'.repeat(64)
+  const me = { workspace_id: randomUUID(), user_id: randomUUID(), email: 'demo@example.invalid' }
+  const io = {
+    dir: join(base, 'state'), ask: async () => 'y', print() {},
+    vault: { getPassword: () => JSON.stringify({ origin: 'http://127.0.0.1:8080', token }) },
+    send: async (_, method, path) => {
+      assert.equal(method, 'GET')
+      assert.equal(path, 'me')
+      return me
+    }
+  }
+  return { root, put, io, me, token }
+}
+
+test('nested ignore files, mandatory exclusions and stable bytes across previews', t => {
+  const { root, put } = fixture(t)
+  mkdirSync(join(root, 'src'))
+  put('.gitignore', '*.tmp\n!.env\n')
+  put('src/.deploypopignore', 'private/*\n*.local\n!.env\n')
+  put('src/.env', 'omitted')
+  put('src/a.tmp', 'omitted')
+  put('src/b.local', 'omitted')
+  put('src/main.js', 'hello')
+  const a = snapshot(root)
+  assert.equal(a.digest, snapshot(root).digest)
+  assert.deepEqual(Object.keys(unzipSync(a.zip)), ['index.html', 'src/main.js'])
+  put('src/main.js', 'hello\nTOKEN=simulated_value_never_print')
+  assert.throws(() => snapshot(root), e => e.message.includes('main.js":2') && !e.message.includes('simulated'))
+})
+
+test('runtime override disambiguates an existing project without running scripts', t => {
+  const { root, put } = fixture(t)
+  put('package.json', JSON.stringify({ dependencies: { vite: '*' }, scripts: { start: 'exit 1', build: 'exit 1' } }))
+  assert.throws(() => snapshot(root), /runtime/)
+  for (const name of ['static', 'node', 'vite']) assert.equal(snapshot(root, name).runtime, name)
+})
+
+test('cancellation and edits during confirmation leave no application or pending request', async t => {
+  const { root, io, put } = fixture(t)
+  io.ask = async () => ''
+  await project(['deploy', root], io)
+  io.ask = async () => { put('index.html', 'changed'); return '是' }
+  await assert.rejects(project(['deploy', root], io), /发生变化/)
+  assert.deepEqual(readdirSync(io.dir), [])
+})
+
+test('retry creation, reconcile lost PUT, update bound target, guard identity and unlink offline', async t => {
+  const { root, io, put, me, token } = fixture(t)
+  const a = { app_id: randomUUID(), name: 'example' }
+  let release, bytes, puts = 0
+  const keys = []
+  const interrupted = () => Object.assign(Error('lost response'), { retryable: true })
+  io.send = async (_, method, path, body, auth, key) => {
+    assert.equal(auth, token)
+    if (path === 'me') return me
+    if (method === 'POST' && path === 'apps') {
+      keys.push(key)
+      if (keys.length === 1) throw interrupted()
+      return a
+    }
+    if (path === 'apps/' + a.app_id) return a
+    if (path === 'apps/' + a.app_id + '/releases') {
+      assert.equal(body.replace_release_id, a.active_release_id)
+      return release = { ...body, app_id: a.app_id, release_id: randomUUID(), ordinal: puts + 1, status: 'waiting_upload' }
+    }
+    if (path === 'releases/' + release.release_id) return release
+    assert.equal(path, 'releases/' + release.release_id + '/source')
+    assert.equal(method, 'PUT')
+    bytes = Buffer.from(unzipSync(body)['index.html']).toString()
+    puts++
+    a.active_release_id = release.release_id
+    a.active_status = release.status = 'queued'
+    throw interrupted()
+  }
+  await project(['deploy', root], io)
+  assert.equal(bytes, 'first')
+  assert.ok(keys[0])
+  assert.equal(keys[0], keys[1])
+  put('index.html', 'second')
+  await project(['deploy', root], io)
+  assert.equal(bytes, 'second')
+  assert.equal(keys.length, 2)
+  assert.equal(puts, 2)
+  const files = readdirSync(io.dir)
+  assert.equal(files.length, 1)
+  assert.ok(!readFileSync(join(io.dir, files[0]), 'utf8').includes(token))
+  me.workspace_id = randomUUID()
+  await assert.rejects(project(['deploy', root], io), /另一个账号/)
+  io.send = () => assert.fail('unlink should be local')
+  await project(['unlink', root], io)
+  assert.deepEqual(readdirSync(io.dir), [])
+})
+
+test('restart after a lost registration response reuses the persisted request key', async t => {
+  const { root, io, me } = fixture(t)
+  const app_id = randomUUID()
+  const keys = []
+  io.send = async (_, method, path, body, token, key) => {
+    if (path === 'me') return me
+    if (path === 'apps' || path === 'apps/' + app_id) return { app_id }
+    keys.push(key)
+    if (keys.length <= 2) throw Object.assign(Error('offline'), { retryable: true })
+    return { ...body, app_id, release_id: randomUUID(), status: 'queued' }
+  }
+  await assert.rejects(project(['deploy', root], io), /offline/)
+  await project(['deploy', root], io)
+  assert.equal(keys.length, 3)
+  assert.ok(keys[0])
+  assert.equal(new Set(keys).size, 1)
+})

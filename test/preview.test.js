@@ -65,9 +65,9 @@ test('malformed package metadata is never echoed', t => {
   assert.deepEqual(JSON.parse(r.stderr), { error: 'Cannot parse package.json.' })
   assert.equal(r.stdout, '')
 })
-test('status, deploy and unknown flags never trigger a deployment', t => {
+test('noninteractive deployment and unknown flags fail closed', t => {
   const root = project(t, { 'index.html': '' })
-  for (const cmd of ['status', 'deploy', '--force']) assert.equal(run(root, cmd).status, 1)
+  for (const cmd of ['link', 'unlink', 'deploy', '--force']) assert.equal(run(root, cmd).status, 1)
 })
 test('a linked manifest cannot silently downgrade a project to a static site', t => {
   const root = project(t, { 'index.html': '', 'manifest.json': '{}' })
