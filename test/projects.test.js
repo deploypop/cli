@@ -327,3 +327,38 @@ test('confirmed deploy keeps the analysis local and sends only the existing rele
   for (const name of readdirSync(io.dir))
     assert.doesNotMatch(readFileSync(join(io.dir, name), 'utf8'), /DATABASE_URL|localCanary|local\.invalid|PostgreSQL/)
 })
+
+test('one confirmation sends just the SQLite basename, verifies the receipt and rejects a changed binding', async t => {
+  const { root, io, me, put } = fixture(t)
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  put('.env', 'DATA_DIR=localCanary')
+  put('notes.db-wal', 'testCanary')
+  const app_id = randomUUID()
+  let prompts = 0, attempts = 0, uploads = 0, release
+  io.ask = async () => { prompts++; return 'y' }
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id }
+    if (path === 'apps/' + app_id) return { app_id, sqlite_file: 'notes.db' }
+    if (path === 'apps/' + app_id + '/releases') {
+      assert.equal(body.sqlite_file, 'notes.db')
+      assert.doesNotMatch(JSON.stringify(body), /Canary|\/|DATA_DIR|mount|volume/)
+      release = { ...body, app_id, release_id: randomUUID(), ordinal: 1, status: 'waiting_upload' }
+      if (++attempts === 1) return { ...release, sqlite_file: undefined }
+      return release
+    }
+    assert.equal(method, 'PUT')
+    assert.deepEqual(Object.keys(unzipSync(body)), ['db.js', 'index.html', 'package.json'])
+    uploads++
+    return { ...release, status: 'queued' }
+  }
+  await assert.rejects(project(['deploy', root], io), /未确认数据绑定/)
+  assert.equal(uploads, 0)
+  await project(['deploy', root], io)
+  assert.equal(uploads, 1)
+  assert.equal(prompts, 2)
+  put('db.js', "new DatabaseSync('data/different.db')")
+  await assert.rejects(project(['deploy', root], io), /已有数据绑定/)
+  assert.equal(prompts, 2)
+})

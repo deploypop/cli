@@ -202,6 +202,7 @@ export async function project(args, io) {
     if (!state.app) throw new Notice('本目录还没有绑定应用。')
     const a = await call('GET', 'apps/' + state.app)
     print(safe(a.name) + ' · ' + a.app_id)
+    if (a.sqlite_file) print('持久化目录 data/ · SQLite ' + safe(a.sqlite_file))
     const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
     if (id) summary(await call('GET', 'releases/' + id), print)
     else print('当前无进行中的发布。')
@@ -223,7 +224,7 @@ export async function project(args, io) {
       if (!a?.verified_release_id) throw new Notice('本目录还没有可恢复的已验收应用。')
       if (a.active_release_id) throw new Notice('应用仍在发布，请等待结束后再回滚。')
       print('服务 ' + origin + ' · ' + safe(a.name) + ' · ' + a.app_id)
-      if (!yes(await ask('确认从 v' + ordinal + ' 恢复代码？数据库和上传文件保持不变 [y/N] '))) return print('已取消。')
+      if (!yes(await ask('确认从 v' + ordinal + ' 恢复代码？沿用现有数据，启动脚本可能修改数据 [y/N] '))) return print('已取消。')
       if (state.restore?.ordinal !== ordinal || state.restore.current !== a.verified_release_id) {
         state.restore = { ordinal, current: a.verified_release_id, key: randomUUID() }
         save()
@@ -244,7 +245,9 @@ export async function project(args, io) {
       save()
       return print('绑定完成。')
     }
-    const resumed = state.pending && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime
+    if (a?.sqlite_file && a.sqlite_file !== snap.data.sqlite_file)
+      throw new Notice('本应用已有数据绑定，本次未识别到相同的 SQLite 文件。请核对目录和文件名，原卷保留。')
+    const resumed = state.pending && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime && state.pending.sqlite === snap.data.sqlite_file
     if (a?.active_release_id) {
       if (!['queued', 'uploading', 'built'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
       print('当前有未完成的发布 ' + a.active_release_id + (resumed ? '，将核对上次请求。' : '，新提交会替换尚未领取的任务。'))
@@ -266,16 +269,18 @@ export async function project(args, io) {
       save()
     }
     if (!resumed) {
-      state.pending = { key: randomUUID(), sha: snap.digest, runtime: snap.runtime, replace: a.active_release_id }
+      state.pending = { key: randomUUID(), sha: snap.digest, runtime: snap.runtime, sqlite: snap.data.sqlite_file, replace: a.active_release_id }
       save()
     }
     const pending = state.pending
     let result
     try {
       result = await call('POST', 'apps/' + a.app_id + '/releases', {
+        ...(snap.data.sqlite_file ? { sqlite_file: snap.data.sqlite_file } : {}),
         runtime: snap.runtime, source_sha256: snap.digest, size_bytes: snap.zip.length,
         replace_release_id: pending.replace
       }, pending.key)
+      if (result.sqlite_file !== snap.data.sqlite_file) throw new Notice('服务端未确认数据绑定，请核对平台版本和应用。未上传源码。')
       if (!validID(result.release_id) || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('发布目标或内容不一致，已停止。')
       const expected = result.release_id
@@ -322,8 +327,11 @@ export async function project(args, io) {
           (result.verified_release_id !== result.release_id || !result.url || !result.image_digest))
         throw new Notice('本次版本与最新验收记录不一致，请用 deploypop status 核对。')
       summary(result, print)
+      if (result.status === 'verified' && result.sqlite_file)
+        print('已绑定 SQLite 和 data/ 持久卷。仅回滚代码不会回退数据。')
       if (result.status === 'failed') {
         const advice = {
+          STORAGE_FAILED: '无法安全挂载或初始化应用数据，请检查原卷与运行节点。请勿删除原卷。',
           START_FAILED: '候选版本启动失败，请检查启动命令和 PORT。',
           VERIFY_FAILED: '原地址验收未通过，请用 deploypop status 查询。',
           PUBLISH_FAILED: '发布器未能确认调度结果，请检查发布状态。',

@@ -25,12 +25,13 @@ const sourceRisks = [
 const maxBytes = 150 * 1024 * 1024
 const sha = data => createHash('sha256').update(data).digest('hex')
 
-function classify(files, manifest, selected) {
-  let pkg = {}
-  if (manifest) {
-    try { pkg = JSON.parse(manifest.toString('utf8')) }
-    catch { throw new PreviewError('Cannot parse package.json.') }
-  }
+function manifest(data) {
+  if (!data) return {}
+  try { return JSON.parse(data.toString('utf8')) }
+  catch { throw new PreviewError('Cannot parse package.json.') }
+}
+
+function classify(files, pkg, selected) {
   const vite = !!(pkg?.devDependencies?.vite || pkg?.dependencies?.vite)
   const start = typeof pkg?.scripts?.start === 'string' && pkg.scripts.start.trim()
   const build = typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim()
@@ -139,7 +140,22 @@ function collect(dir, selected, pack) {
   const analysis = inspector.result()
   let runtime, files
   try {
+    // Do not treat an independent test package as another production entry.
+    const pkg = manifest(entries['package.json'])
+    const start = pkg?.scripts?.start
+    const tests = new Set()
+    if ((!selected || selected === 'node') && typeof start === 'string' && start.trim()) {
+      for (const name of ['tests', 'test', '__tests__', 'spec']) {
+        if (entries[name + '/package.json'] && !start.includes(name + '/')) tests.add(name)
+      }
+    }
     for (const path of Object.keys(entries)) {
+      if (tests.has(path.split('/')[0])) {
+        bytes -= entries[path].length
+        delete entries[path]
+        omitted.push({ path, reason: '独立测试项目' })
+        continue
+      }
       if (inspector.protects(path)) {
         bytes -= entries[path].length
         delete entries[path]
@@ -161,10 +177,19 @@ function collect(dir, selected, pack) {
     }
     files = Object.keys(entries).sort()
     if (!selected && files.some(path => path.endsWith('/package.json'))) throw new PreviewError('Nested package.json found. 请选择应用子目录或明确 --runtime。')
-    runtime = classify(files, entries['package.json'], selected)
+    runtime = classify(files, pkg, selected)
   } catch (err) {
     if (err instanceof PreviewError && (analysis.status !== 'none' || analysis.storage.length || analysis.variables.length || analysis.incomplete)) err.data = analysis
     throw err
+  }
+  // Only the basename is sent. Neither a host path nor a project-defined mount
+  // destination can enter the release API.
+  const sqlite = analysis.storage.filter(item => item.kind === '数据库路径')
+  const file = sqlite[0]?.path.match(/^data\/([A-Za-z0-9][A-Za-z0-9_-]{0,62}\.(?:db|sqlite|sqlite3))$/)?.[1]
+  if (runtime === 'node' && analysis.status === 'explicit' && analysis.engines[0].name === 'SQLite' &&
+      sqlite.length === 1 && file && !sqlite[0].example && files.includes(sqlite[0].file) &&
+      /\.[cm]?[jt]sx?$/i.test(sqlite[0].file) && !analysis.incomplete && !files.some(path => /^data(?:\/|$)/i.test(path))) {
+    analysis.sqlite_file = file
   }
   const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings], data: analysis }
   if (!pack) return report

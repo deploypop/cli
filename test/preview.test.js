@@ -164,3 +164,47 @@ test('blocked inline database credentials never enter diagnostics', t => {
     assert.equal(JSON.parse(r.stderr).data.engines[0].name, 'MySQL')
   }
 })
+
+test('plan one Node SQLite file, omit independent test packages and protect the entire data directory', t => {
+  const root = project(t, {
+    'package.json': { scripts: { start: 'node server.js' } },
+    'db.js': "const db = new DatabaseSync('data/orders.db')",
+    'data/orders.db': 'local', 'data/files/orders.csv': 'canary',
+    'tests/package.json': {}, 'tests/auth.js': "const password = 'fixtureCanary'"
+  })
+  const r = preview(root)
+  assert.equal(r.data.sqlite_file, 'orders.db')
+  assert.deepEqual(r.files, ['db.js', 'package.json'])
+  assert.match(run(root, 'preview').stdout, /首次使用空库/)
+  writeFileSync(join(root, 'db.js'), "const db = new DatabaseSync('data/one.db'); const db2 = new DatabaseSync('data/two.db')")
+  assert.equal(preview(root).data.sqlite_file, undefined)
+})
+
+test('no volume inferred from a template, ambiguous configuration, unsafe path or static page', t => {
+  const pkg = { scripts: { start: 'node server.js' } }
+  for (const files of [
+    { 'package.json': pkg, 'example.js': "new DatabaseSync('data/demo.db')" },
+    { 'package.json': pkg, 'server.js': "new DatabaseSync('data/demo.db'); mysql.createPool({})" },
+    { 'package.json': pkg, 'server.js': "new DatabaseSync('../data/demo.db')" },
+    { 'package.json': pkg, 'server.js': "new DatabaseSync('data/sub/demo.db')" },
+    { 'index.html': '', 'db.js': "new DatabaseSync('data/demo.db')" }
+  ]) assert.equal(preview(project(t, files)).data.sqlite_file, undefined)
+})
+
+test('resolve literal Node data paths without mistaking a submodule or a template for the app root', t => {
+  const pkg = { scripts: { start: 'node server.js' } }
+  for (const [file, prefix, expected] of [
+    ['server.js', '__dirname, ', 'demo.sqlite'],
+    ['src/server.js', 'process.cwd(), ', 'demo.sqlite'],
+    ['src/server.js', '__dirname, ', undefined],
+    ['server.js', '', 'demo.sqlite']
+  ]) {
+    const root = project(t, { 'package.json': pkg, [file]: "new DatabaseSync(path.join(" + prefix + "'data', 'demo.sqlite'))" })
+    assert.equal(preview(root).data.sqlite_file, expected)
+  }
+  const mixed = project(t, {
+    'package.json': pkg, 'server.js': 'new DatabaseSync(process.env.DB_FILE)',
+    'example.js': "const file = 'data/template.db'", 'data/template.db': 'local'
+  })
+  assert.equal(preview(mixed).data.sqlite_file, undefined)
+})

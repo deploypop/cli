@@ -54,9 +54,14 @@ export function dataInspector() {
     path = path.replace(/^\.\//, '').replace(/\/$/, '')
     // A literal in source is a hint, never a path to open or resolve outside this snapshot.
     if (path.length > 180 || !/^\/?[\w.-]+(?:\/[\w.-]+)*$/.test(path) || path.split('/').some(p => p === '..' || p === '.')) return
-    if (!storage.some(item => item.path === path)) {
+    const existing = storage.find(item => item.path === path)
+    if (existing && protect && kind === '数据库路径') {
+      // A local copy or template must not hide the actual runtime reference.
+      Object.assign(existing, { kind, file })
+      delete existing.example
+    } else if (!existing) {
       if (storage.length >= 36) incomplete = true
-      unique(storage, { kind, path, file })
+      unique(storage, { kind, path, file, ...(!protect ? { example: true } : {}) })
     }
     if (protect && !path.startsWith('/')) exclude.add(path.normalize('NFC').toLowerCase())
   }
@@ -174,8 +179,13 @@ export function dataInspector() {
       if (/\bDB_RUN_MIGRATIONS\b/.test(line)) init('迁移开关')
       const parent = /(?:data_?dir\s*(?:,|\.DIRECTORY_SEPARATOR\.)|data_dir\s*\/)/i.test(line) ? dataDir : null
       for (const m of line.matchAll(/["'`](?:file:)?((?:\.?\/)?[\w./-]+\.(?:db3?|sqlite[23]?))["'`?]/gi)) {
-        const path = parent ? parent + '/' + m[1] : line.includes('database_path(') ? 'database/' + m[1] : m[1]
+        // Resolve only a literal data/ child of the working directory. In a
+        // nested module __dirname may point somewhere other than the app root.
+        const joined = /\bpath\.(?:join|resolve)\(\s*(?:(__dirname|process\.cwd\(\))\s*,\s*)?["'](?:\.\/)?data["']\s*,\s*$/.exec(line.slice(0, m.index))
+        const folder = joined ? (joined[1] === '__dirname' ? file.slice(0, file.lastIndexOf('/') + 1) : '') + 'data' : parent
+        const path = folder ? folder + '/' + m[1] : line.includes('database_path(') ? 'database/' + m[1] : m[1]
         store(path, '数据库路径', file, !example)
+        if (!example && /^(?:\.\/)?data\//.test(path)) exclude.add('data')
         add('sqlite', '数据库路径', 'candidate')
       }
       const dir = line.match(/\b(data_?dir|uploads?_?(?:dir(?:ectory)?|path|folder|root)|media_root|files_dir|attachments?_dir|storage_?(?:dir|path))\b(?:["']\s*,|["']?\s*[:=])/i)
@@ -221,12 +231,15 @@ export function dataSummary(data) {
     const names = data.variables.filter(v => v.sources[source] && (source !== 'example' || !v.sources.code && !v.sources.local)).map(v => v.name)
     if (names.length) lines.push(label + ' · ' + names.join('、'))
   }
-  for (const item of data.storage.slice(0, 8)) lines.push(item.kind + ' · ' + JSON.stringify(item.path) + ' ← ' + JSON.stringify(item.file))
+  for (const item of data.storage.slice(0, 8)) lines.push((item.example ? '示例 ' : '') + item.kind + ' · ' + JSON.stringify(item.path) + ' ← ' + JSON.stringify(item.file))
   if (data.storage.length > 8) lines.push('还有其他路径，请用 preview --json 核对。')
   for (const item of data.initialization.slice(0, 3)) lines.push(item.kind + ' · ' + JSON.stringify(item.file))
   if (data.initialization.some(item => /\.sql$/i.test(item.file))) lines.push('SQL 文件已排除。请核对启动或升级是否依赖这些文件。')
   if (data.incomplete) lines.push('仅完成部分静态检查，请核对未分析的配置。')
-  if (data.status !== 'none' || data.storage.length || data.variables.length || data.incomplete)
+  if (data.sqlite_file) {
+    lines.push('计划自动创建或复用 SQLite · data/' + data.sqlite_file + '，只保留 data/ 下的数据和附件。')
+    lines.push('首次使用空库，不导入本机数据。更新时会短暂停机，代码回滚不恢复数据。')
+  } else if (data.status !== 'none' || data.storage.length || data.variables.length || data.incomplete)
     lines.push('仅本机识别。请核对连接和持久化需求。平台不会自动建库、绑定、导入、迁移或挂卷，运行时写入可能丢失。')
   return lines
 }
