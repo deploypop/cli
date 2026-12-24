@@ -1,3 +1,4 @@
+import { migration } from './migration.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathSync, statSync, closeSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -6,7 +7,7 @@ import { Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
 import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
-export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|node] [--local | --api https://HOST]
+export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|node] [--empty] [--local | --api https://HOST]
 deploypop list
 deploypop link [directory] --app APP_ID
 deploypop unlink [directory]
@@ -29,6 +30,7 @@ function parse([cmd, ...args]) {
     const arg = args.shift()
     if (arg === '--runtime' && cmd === 'deploy' && !options.runtime && ['static', 'node', 'vite'].includes(args[0]))
       options.runtime = args.shift()
+    else if (arg === '--empty' && cmd === 'deploy' && !options.empty) options.empty = true
     else if (arg === '--app' && cmd === 'link' && !options.app && validID(args[0])) options.app = args.shift()
     else if (arg === '--local' && options.login.length === 1) options.login.push(arg)
     else if (arg === '--api' && args[0] && options.login.length === 1) options.login.push(arg, args.shift())
@@ -134,7 +136,7 @@ async function deliver(call, release, zip) {
 }
 
 export async function project(args, io) {
-  const { cmd, dir, app, runtime, login, ordinal } = parse(args)
+  const { cmd, dir, app, runtime, login, ordinal, empty } = parse(args)
   const { ask, print, send = request } = io
   const root = cmd === 'list' ? null : realpathSync(dir || '.')
   const db = io.dir || join(homedir(), '.deploypop', 'projects')
@@ -202,6 +204,8 @@ export async function project(args, io) {
     if (!state.app) throw new Notice('本目录还没有绑定应用。')
     const a = await call('GET', 'apps/' + state.app)
     print(safe(a.name) + ' · ' + a.app_id)
+    if (a.migration_blocked) print('首次迁移中断，目标已隔离。请保留源库和失败目标，核对后用全新应用重试。')
+    if (a.attachment_dir) print('持久化附件目录 ' + safe(a.attachment_dir) + '/')
     if (a.database_engine) print('已预留业务库 · ' + safe(a.database_engine))
     if (a.sqlite_file) print('持久化目录 data/ · SQLite ' + safe(a.sqlite_file))
     const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
@@ -246,16 +250,25 @@ export async function project(args, io) {
       save()
       return print('绑定完成。')
     }
+    if (a?.migration_blocked)
+      throw new Notice('首次迁移中断，目标已隔离。核对后可用 deploypop unlink 解除本机绑定，再向新应用发布。')
+    if (a?.attachment_dir) print('复用当前附件卷 ' + safe(a.attachment_dir) + '/，不重新导入。')
     if (a?.database_engine && a.database_engine !== snap.data.database_engine)
       throw new Notice('本应用已有业务库，本次没有识别到相同的数据库类型和连接变量。原库保留，请核对项目。')
     if (a?.sqlite_file && a.sqlite_file !== snap.data.sqlite_file)
       throw new Notice('本应用已有数据绑定，本次未识别到相同的 SQLite 文件。请核对目录和文件名，原卷保留。')
-    const resumed = state.pending && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime && state.pending.sqlite === snap.data.sqlite_file && state.pending.engine === snap.data.database_engine
+    const initial = !a?.verified_release_id && !a?.database_engine && !a?.sqlite_file
+    if (empty && !initial) throw new Notice('已有绑定不能使用 --empty，原数据保留。')
+    if (empty) print('已明确跳过本机数据和附件。不会清除已有数据。')
+    const transfer = initial && !empty ? await migration(root, snap, io) : undefined
+    if (transfer === false) return print('已取消，未上传。')
+    if (state.pending?.migration && !transfer && initial && !empty) throw new Notice('上次迁移待确认，请先核对 deploypop status。')
+    const resumed = state.pending && state.pending.migration === transfer?.digest && state.pending.sha === snap.digest && state.pending.runtime === snap.runtime && state.pending.sqlite === snap.data.sqlite_file && state.pending.engine === snap.data.database_engine
     if (a?.active_release_id) {
       if (!['queued', 'uploading', 'built'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
       print('当前有未完成的发布 ' + a.active_release_id + (resumed ? '，将核对上次请求。' : '，新提交会替换尚未领取的任务。'))
     }
-    const question = snap.data.status === 'ambiguous'
+    const question = transfer ? '确认向上述服务上传源码及迁移包？上线后应用可读取这些数据 [y/N] ' : snap.data.status === 'ambiguous'
       ? '数据库类型有歧义，平台不会自动选择。确认按清单上传并继续发布？[y/N] '
       : '确认上传以上文件？[y/N] '
     if (!yes(await ask(question))) return print('已取消，未上传。')
@@ -272,13 +285,14 @@ export async function project(args, io) {
       save()
     }
     if (!resumed) {
-      state.pending = { key: randomUUID(), sha: snap.digest, runtime: snap.runtime, sqlite: snap.data.sqlite_file, engine: snap.data.database_engine, replace: a.active_release_id }
+      state.pending = { migration: transfer?.digest, key: randomUUID(), sha: snap.digest, runtime: snap.runtime, sqlite: snap.data.sqlite_file, engine: snap.data.database_engine, replace: a.active_release_id }
       save()
     }
     const pending = state.pending
     let result
     try {
       result = await call('POST', 'apps/' + a.app_id + '/releases', {
+        ...(transfer ? { migration_sha256: transfer.digest } : {}),
         ...(snap.data.database_engine ? { database_engine: snap.data.database_engine } : {}),
         ...(snap.data.sqlite_file ? { sqlite_file: snap.data.sqlite_file } : {}),
         runtime: snap.runtime, source_sha256: snap.digest, size_bytes: snap.zip.length,
@@ -288,6 +302,13 @@ export async function project(args, io) {
       if (!validID(result.release_id) || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('发布目标或内容不一致，已停止。')
       const expected = result.release_id
+      if (result.migration_sha256 !== transfer?.digest) throw new Notice('服务端未确认迁移，已停止上传。')
+      if (transfer && !result.migration_received) {
+        if (!result.publisher_enabled || result.status !== 'waiting_upload') throw new Notice('服务器未就绪，未上传迁移包。')
+        const receipt = await call('PUT', 'releases/' + expected + '/migration', transfer.body)
+        if (!receipt.migration_received || receipt.release_id !== expected || receipt.app_id !== a.app_id ||
+            receipt.migration_sha256 !== transfer.digest) throw new Notice('迁移包回执不一致，已停止。')
+      }
       result = await deliver(call, result, snap.zip)
       if (result.release_id !== expected || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('上传结果与目标不一致，请用 deploypop status 核对。')
@@ -331,12 +352,15 @@ export async function project(args, io) {
           (result.verified_release_id !== result.release_id || !result.url || !result.image_digest))
         throw new Notice('本次版本与最新验收记录不一致，请用 deploypop status 核对。')
       summary(result, print)
+      if (result.status === 'verified' && result.migration_received)
+        print('启动前已完成首次迁移和内容校验。请核对应用启动后的业务记录及附件。')
       if (result.status === 'verified' && result.database_engine)
         print('已绑定独立业务库 · ' + safe(result.database_engine) + '。请核对业务表和读写。')
       if (result.status === 'verified' && result.sqlite_file)
         print('已绑定 SQLite 和 data/ 持久卷。仅回滚代码不会回退数据。')
       if (result.status === 'failed') {
         const advice = {
+          MIGRATION_FAILED: '迁移或内容校验未通过，原数据保留。请核对源库和附件，勿向部分导入的库重复写入。',
           DATABASE_FAILED: '业务库未通过连接检查，请核对数据库实例、原卷及凭据绑定。不要删除原库。',
           STORAGE_FAILED: '无法安全挂载或初始化应用数据，请检查原卷与运行节点。请勿删除原卷。',
           START_FAILED: '候选版本启动失败，请检查启动命令和 PORT。',

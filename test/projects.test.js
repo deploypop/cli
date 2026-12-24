@@ -394,3 +394,151 @@ test('managed release sends only the engine, verifies receipt before upload and 
   put('db.js', 'console.log(1)')
   await assert.rejects(project(['deploy', root], io), /已有业务库/)
 })
+
+test('first deployment separates SQLite snapshot and attachments from build inputs, then reuses binding', async t => {
+  const { spawnSync } = await import('node:child_process')
+  const { root, io, me, put } = fixture(t)
+  mkdirSync(join(root, 'data/files'), { recursive: true })
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  const seed = spawnSync('sqlite3', ['-init', '/dev/null', join(root, 'data/notes.db'),
+    "CREATE TABLE notes(id INTEGER); INSERT INTO notes VALUES(321);"])
+  if (seed.error?.code === 'ENOENT') return t.skip('sqlite3 unavailable')
+  assert.equal(seed.status, 0)
+  put('data/files/报告.png', Buffer.from([0, 8, 255]))
+  const app_id = randomUUID()
+  let release, confirmations = 0, imports = 0, sources = 0
+  io.ask = async () => { confirmations++; return 'y' }
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id }
+    if (path === 'apps/' + app_id) return { app_id, sqlite_file: 'notes.db' }
+    if (path.endsWith('/releases')) {
+      assert.equal(!!body.migration_sha256, !sources)
+      return release = { ...body, publisher_enabled: true, release_id: randomUUID(), app_id, status: 'waiting_upload' }
+    }
+    assert.equal(method, 'PUT')
+    if (path.endsWith('/migration')) {
+      const packet = JSON.parse(body)
+      assert.equal(packet.files[0].path, 'data/files/报告.png')
+      assert.equal(packet.files[0].bytes, 'AAj/')
+      assert.equal(Buffer.from(packet.database, 'base64').subarray(0, 6).toString(), 'SQLite')
+      imports++
+      return { ...release, migration_received: true }
+    }
+    assert.equal(imports, 1)
+    assert.deepEqual(Object.keys(unzipSync(body)), ['db.js', 'index.html', 'package.json'])
+    sources++
+    return { ...release, publisher_enabled: false, status: 'queued' }
+  }
+  await project(['deploy', root], io)
+  put('data/notes.db', 'different and invalid')
+  await project(['deploy', root], io)
+  assert.equal(confirmations, 3)
+  assert.equal(sources, 2)
+})
+
+test('migration refuses links, hidden data and ignored attachments, and cancellation sends nothing', async t => {
+  const { symlinkSync, unlinkSync } = await import('node:fs')
+  const { root, io, put } = fixture(t)
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  mkdirSync(join(root, 'uploads'))
+  mkdirSync(join(root, 'data'))
+  put('data/notes.db', 'private')
+  io.ask = async () => 'n'
+  await project(['deploy', root], io)
+  io.ask = async () => 'y'
+  symlinkSync('../db.js', join(root, 'uploads/link'))
+  await assert.rejects(project(['deploy', root], io), /无法安全/)
+  unlinkSync(join(root, 'uploads/link'))
+  put('uploads/.env', 'omitted')
+  await assert.rejects(project(['deploy', root], io), /无法安全/)
+  unlinkSync(join(root, 'uploads/.env'))
+  put('uploads/local.txt', 'ignored')
+  put('.deploypopignore', 'uploads/local.txt')
+  await assert.rejects(project(['deploy', root], io), /无法安全/)
+})
+
+test('PostgreSQL migration prompts only for local dotenv, excludes media and never exposes credentials', async t => {
+  const { root, io, put } = fixture(t)
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "const {Pool} = require('pg'); new Pool({ connectionString:process.env.DATABASE_URL })")
+  mkdirSync(join(root, 'media'))
+  put('media/a.jpg', 'fixtureBytes')
+  const log = []
+  io.print = s => log.push(s)
+  io.ask = async s => { log.push(s); return 'n' }
+  const mock = ['DB_HOST=localhost', 'DB_USER=demo', 'DB_NAME=db', 'DB_PASSWORD=canary'].join('\n')
+  put('.env.example', mock)
+  await project(['deploy', root], io)
+  assert.doesNotMatch(log.join(' '), /迁移快照|canary|fixtureBytes/)
+  put('.env', mock)
+  await project(['deploy', root], io)
+  assert.match(log.join(' '), /迁移快照/)
+  assert.doesNotMatch(log.join(' '), /canary|fixtureBytes/)
+  assert.ok(!snapshot(root).files.includes('media/a.jpg'))
+  put('start.js', 'db.sync({force: true})')
+  await assert.rejects(project(['deploy', root], io), /清空数据/)
+})
+
+test('logical digest is sensitive to row, table and sequence, independent of order', async () => {
+  const { rowsDigest } = await import('../src/migration.js')
+  const input = 'COPY public.t (id) FROM stdin;\n1\n2\n\\.\nSELECT pg_catalog.setval(1,2,true);'
+  const base = rowsDigest(input, true)
+  assert.equal(base, rowsDigest(input.replace('1\n2', '2\n1'), true))
+  for (const changed of [input.replace('public.t', 'public.u'), input.replace('1\n2', '1\n1'), input.replace('2,true', '3,true')])
+    assert.notEqual(base, rowsDigest(changed, true))
+  assert.throws(() => rowsDigest('SQL', false))
+})
+
+test('--empty never snapshots old data or resets an existing volume', async t => {
+  const { root, io, put, me } = fixture(t)
+  mkdirSync(join(root, 'data'))
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  put('data/notes.db', 'invalid')
+  const app_id = randomUUID()
+  let release
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id }
+    if (path === 'apps/' + app_id) return { app_id, sqlite_file: 'notes.db' }
+    if (path.endsWith('/releases')) {
+      assert.equal(body.migration_sha256, undefined)
+      return release = { ...body, release_id: randomUUID(), app_id, status: 'waiting_upload' }
+    }
+    assert.ok(path.endsWith('/source'))
+    return { ...release, status: 'queued' }
+  }
+  await project(['deploy', root, '--empty'], io)
+  await assert.rejects(project(['deploy', root, '--empty'], io), /已有绑定/)
+})
+
+test('old servers and mismatched migration receipts cannot trigger a source upload', async t => {
+  const { spawnSync } = await import('node:child_process')
+  const { root, io, put, me } = fixture(t)
+  mkdirSync(join(root, 'data'))
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  const seed = spawnSync('sqlite3', ['-init', '/dev/null', join(root, 'data/notes.db'), 'CREATE TABLE notes(id INTEGER);'])
+  if (seed.error?.code === 'ENOENT') return t.skip('sqlite3 unavailable')
+  assert.equal(seed.status, 0)
+  const app_id = randomUUID()
+  let release, requests = 0, migrations = 0
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps' || path === 'apps/' + app_id) return { app_id }
+    if (path.endsWith('/releases')) {
+      release = { ...body, publisher_enabled: true, release_id: randomUUID(), app_id, status: 'waiting_upload' }
+      return ++requests === 1 ? { ...release, migration_sha256: undefined } : release
+    }
+    assert.ok(path.endsWith('/migration'))
+    migrations++
+    return { ...release, migration_received: true, app_id: randomUUID() }
+  }
+  await assert.rejects(project(['deploy', root], io), /未确认迁移/)
+  assert.equal(migrations, 0)
+  await assert.rejects(project(['deploy', root], io), /回执不一致/)
+  assert.equal(migrations, 1)
+})

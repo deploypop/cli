@@ -261,10 +261,10 @@ export function dataSummary(data) {
   if (data.incomplete) lines.push('仅完成部分静态检查，请核对未分析的配置。')
   if (data.database_engine) {
     lines.push('计划自动创建或复用独立 ' + (data.database_engine === 'mysql' ? 'MySQL' : 'PostgreSQL') + '，启动时注入业务账号和连接变量。')
-    lines.push('首次使用空库，表结构由应用初始化。不导入本机数据，不挂载附件目录。更新和代码回滚复用当前库，请核对启动脚本。')
+    lines.push('默认首次使用空库，只有单独确认迁移才会导入本机数据和绑定附件。更新和代码回滚复用当前库，请核对启动脚本。')
   } else if (data.sqlite_file) {
     lines.push('计划自动创建或复用 SQLite · data/' + data.sqlite_file + '，只保留 data/ 下的数据和附件。')
-    lines.push('首次使用空库，不导入本机数据。更新时会短暂停机，代码回滚不恢复数据。')
+    lines.push('默认首次使用空库，只有单独确认迁移才会导入本机数据。更新时会短暂停机，代码回滚不恢复数据。')
   } else if (data.status !== 'none' || data.storage.length || data.variables.length || data.incomplete)
     lines.push('仅本机识别。请核对连接和持久化需求。平台不会自动建库、绑定、导入、迁移或挂卷，运行时写入可能丢失。')
   return lines

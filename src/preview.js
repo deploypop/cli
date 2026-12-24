@@ -8,8 +8,8 @@ import { zipSync } from 'fflate'
 export class PreviewError extends Error {}
 
 const generated = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'vendor', '__pycache__', 'target'])
-const excluded = /(?:^id_(?:rsa|ed25519|ecdsa|dsa)|credentials?|secrets?\.(?:json|ya?ml|txt|toml|ini)|^service[-_]?account|^(?:auth\.json|kubeconfig|netrc|passwords?\.txt|keystore|token\.json)$|(?:^|\.)env(?:\.|$)|\.(?:pem|crt|key|ppk|der|p8|pfx|p12|kdbx|jks|sql|dump|bak|log|zip|tar|gz|tgz|7z|rar)$)/i
-const risks = [
+export const excluded = /(?:^id_(?:rsa|ed25519|ecdsa|dsa)|credentials?|secrets?\.(?:json|ya?ml|txt|toml|ini)|^service[-_]?account|^(?:auth\.json|kubeconfig|netrc|passwords?\.txt|keystore|token\.json)$|(?:^|\.)env(?:\.|$)|\.(?:pem|crt|key|ppk|der|p8|pfx|p12|kdbx|jks|sql|dump|bak|log|zip|tar|gz|tgz|7z|rar)$)/i
+export const risks = [
   ['私钥', /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/],
   ['访问令牌', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|xox[baprs]-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AKID[A-Za-z0-9]{30,}|[a-f0-9-]{36}\.[a-f0-9]{64})\b/],
   ['连接凭据', /\b(?:https?|postgres(?:ql)?|mysql2?|mariadb|mongodb|redis)(?:\+[\w-]+)?:\/\/[^\s/:@]+:[^\s/@]+@/i],
@@ -52,7 +52,7 @@ function classify(files, pkg, selected) {
 }
 
 // Only use bytes read from the inspected file descriptor, never reopen files to build the ZIP.
-function read(path, limit) {
+export function read(path, limit) {
   const before = lstatSync(path)
   if (!before.isFile() || before.nlink !== 1 || realpathSync(path) !== path)
     throw new PreviewError('文件不是独立普通文件，已停止：' + JSON.stringify(path))
@@ -156,7 +156,8 @@ function collect(dir, selected, pack) {
         omitted.push({ path, reason: '独立测试项目' })
         continue
       }
-      if (inspector.protects(path)) {
+      if (inspector.protects(path) || (typeof start === 'string' && (!selected || selected === 'node') &&
+          analysis.status === 'explicit' && /^(?:media|data\/files)\//i.test(path))) {
         bytes -= entries[path].length
         delete entries[path]
         omitted.push({ path, reason: '可能的持久化数据' })
@@ -164,6 +165,8 @@ function collect(dir, selected, pack) {
       }
       const data = entries[path]
       const text = data.toString('latin1')
+      if (/\.[cm]?[jt]sx?$/.test(path) && /\.sync\s*\(\s*\{[^}]*force\s*:\s*true|\bdrop\s+(?:database|table)\b/i.test(text))
+        warnings.add('发现可能删库或删表的代码，请先核对启动流程。')
       const reference = /(?:\.(?:md|rst)|(?:^|\/)package-lock\.json)$/i.test(path)
       for (const [type, pattern] of reference ? risks : sourceRisks) {
         const at = text.search(pattern)

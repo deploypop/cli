@@ -52,7 +52,7 @@ export async function request(origin, method, path, data, token, key) {
   const binary = Buffer.isBuffer(data)
   const publish = /^(apps|releases)(\/|$)/.test(path)
   const headers = { Accept: 'application/json' }
-  if (data) headers['Content-Type'] = binary ? 'application/zip' : 'application/json'
+  if (data) headers['Content-Type'] = binary ? (path.endsWith('/migration') ? 'application/octet-stream' : 'application/zip') : 'application/json'
   if (key) headers['Idempotency-Key'] = key
   if (token) headers.Authorization = 'Bearer ' + token
   let response
