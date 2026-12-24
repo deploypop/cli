@@ -600,3 +600,53 @@ test('one deploy handles invitation, sign-in, public verification and session re
   assert.equal(output.filter(line => line === '可分享 ' + url).length, 2)
   assert.ok(!output.join('').includes('00112233'))
 })
+
+test('invite quota stops new apps before confirmation and permits updates at capacity', async t => {
+  const { root, io, me, put } = fixture(t)
+  const lines = []
+  io.print = line => lines.push(line)
+  io.ask = async () => assert.fail('no upload confirmation when full')
+  me.app_quota = { static: 10, static_limit: 10, backend: 1, backend_limit: 1, apps: 11, app_limit: 11 }
+  await assert.rejects(project(['deploy', root], io), /静态应用名额已满/)
+  assert.ok(lines.some(line => line.includes('10/10') && line.includes('1/1')))
+  put('package.json', JSON.stringify({ scripts: { start: 'node server.js' } }))
+  put('server.js', 'console.log("ready")')
+  await assert.rejects(project(['deploy', root, '--runtime', 'node'], io), /后端应用名额已满/)
+  const app_id = randomUUID()
+  io.ask = async () => 'y'
+  let registered = 0
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps/' + app_id) return { app_id, name: 'existing' }
+    assert.equal(path, 'apps/' + app_id + '/releases')
+    registered++
+    return { ...body, app_id, release_id: randomUUID(), status: 'queued' }
+  }
+  await project(['link', root, '--app', app_id], io)
+  await project(['deploy', root, '--runtime', 'node'], io)
+  assert.equal(registered, 1)
+})
+
+test('last app creation receipt is recovered even if the next login sees all IDs used', async t => {
+  const { root, io, me } = fixture(t)
+  const app_id = randomUUID()
+  me.app_quota = { static: 9, static_limit: 10, backend: 1, backend_limit: 1, apps: 10, app_limit: 11 }
+  const keys = []
+  io.send = async (_, method, path, body, token, key) => {
+    if (path === 'me') return me
+    if (path === 'apps') {
+      keys.push(key)
+      if (keys.length === 1) {
+        me.app_quota.apps = 11
+        throw Error('lost')
+      }
+      return { app_id }
+    }
+    assert.equal(path, 'apps/' + app_id + '/releases')
+    return { ...body, app_id, release_id: randomUUID(), status: 'queued' }
+  }
+  await assert.rejects(project(['deploy', root], io), /lost/)
+  await project(['deploy', root], io)
+  assert.equal(keys.length, 2)
+  assert.equal(keys[0], keys[1])
+})

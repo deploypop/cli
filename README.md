@@ -30,6 +30,12 @@ npx deploypop deploy
 
 如需在同一台电脑使用多个账号，可选设 `DEPLOYPOP_PROFILE`，例如 `DEPLOYPOP_PROFILE=demo deploypop deploy`。该名称只选择本机系统凭据库条目。不同账号仍需分别使用自己的项目目录，不会接管另一账号的目录绑定。默认用法无需设置。
 
+## 邀请内测额度（本地验证）
+
+配套服务端按个人工作区限制应用数量。静态目录和 Vite 合计 10 个，所有 Node.js 应用共用 1 个名额，包含无数据库、SQLite、MySQL 和 PostgreSQL。原目录更新不重复占用同类名额。公开访问方式不变。
+
+本版源码在 `deploypop list`、`status` 和发布确认前显示已用名额。应用 ID 总数上限为 11，已创建但未上传成功的应用也占用 ID。可以在原目录重试，或先用 `deploypop list` 核对空应用，再在新目录执行 `deploypop link --app APP_ID`。解除本机绑定不会删除服务端应用。额度提示需要新版 CLI，已发布的 0.1.0 可能将超额显示为队列繁忙。
+
 ## 连接本地开发服务
 
 在 [server](https://github.com/deploypop/server) 目录用 `make dev` 启动临时服务。在本仓库用 Node.js 20 或更高版本执行一次 `npm ci --ignore-scripts`，然后运行下方命令，把路径换成你的项目目录。

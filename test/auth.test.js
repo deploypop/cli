@@ -134,3 +134,16 @@ test('managed and operator profiles use separate credential entries', async () =
   assert.equal(credentialSlot('pilot'), 'profile-pilot')
   for (const invalid of ['../other', 'user@example.test', 'x'.repeat(33)]) assert.throws(() => credentialSlot(invalid))
 })
+
+test('app quota denials stay distinct from temporary queue saturation', async t => {
+  const { request } = await import('../src/auth.js')
+  for (const [status, message] of [
+    ['static_app_limit', /静态应用名额已满/], ['backend_app_limit', /后端应用名额已满/],
+    ['app_limit', /已创建 11 个应用/], ['rate_limited', /队列繁忙/]
+  ]) {
+    const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ status }, { status: 429 }))
+    await assert.rejects(request('https://example.invalid', 'POST', 'apps', {}, token),
+      e => e.status === 429 && !e.retryable && message.test(e.message))
+    mock.mock.restore()
+  }
+})

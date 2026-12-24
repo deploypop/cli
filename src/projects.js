@@ -4,7 +4,7 @@ import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathS
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { verifyShare } from './share.js'
-import { managed, Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
+import { managed, Notice, keyring, quotaMessages, request, runAuth, safe, terminal } from './auth.js'
 import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
@@ -67,6 +67,11 @@ function binding(dir, root, me, origin) {
     renameSync(tmp, path)
   }
   return { state, save, folder, path }
+}
+
+function validQuota(q) {
+  return q && ['static', 'static_limit', 'backend', 'backend_limit', 'apps', 'app_limit']
+    .every(k => Number.isSafeInteger(q[k]) && q[k] >= 0)
 }
 
 function summary(release, print, compact = false) {
@@ -165,6 +170,12 @@ export async function project(args, io) {
     print('请检查清单，自动扫描可能遗漏写在源码中的凭据。')
   }
   const { origin, token, me } = await runAuth(login, io)
+  const quota = validQuota(me.app_quota) ? me.app_quota : null
+  if (quota && ['deploy', 'status', 'list', 'rollback'].includes(cmd)) {
+    print('已用名额 · 静态（含 Vite）' + quota.static + '/' + quota.static_limit +
+      ' · 后端（含无数据库 Node.js）' + quota.backend + '/' + quota.backend_limit +
+      ' · 应用总数 ' + quota.apps + '/' + quota.app_limit)
+  }
   async function report(result) {
     if (origin !== managed) return summary(result, print)
     summary({ ...result, url: undefined }, print)
@@ -193,7 +204,8 @@ export async function project(args, io) {
   }
   if (cmd === 'list') {
     const apps = await call('GET', 'apps')
-    for (const a of apps) print(a.app_id + '  ' + safe(a.name))
+    for (const a of apps) print(a.app_id + '  ' + safe(a.name) +
+      (quota && !a.latest_release_id && !a.verified_release_id && !a.active_release_id ? ' · 尚未登记版本' : ''))
     if (!apps.length) print('当前工作区还没有应用。')
     return
   }
@@ -266,6 +278,13 @@ export async function project(args, io) {
       Object.assign(state, { folder, app: a.app_id, pending: undefined, last: undefined, restore: undefined })
       save()
       return print('绑定完成。')
+    }
+    // A lost creation response may already refer to the last app. Replay
+    // its key. The server checks the actual release plan under a lock.
+    if (!a && !state.createKey && quota) {
+      const bucket = snap.runtime === 'node' ? 'backend' : 'static'
+      if (quota[bucket] >= quota[bucket + '_limit']) throw new Notice(quotaMessages.get(bucket + '_app_limit'))
+      if (quota.apps >= quota.app_limit) throw new Notice(quotaMessages.get('app_limit'))
     }
     if (a?.migration_blocked)
       throw new Notice('首次迁移中断，目标已隔离。核对后可用 deploypop unlink 解除本机绑定，再向新应用发布。')

@@ -49,6 +49,12 @@ export function terminal() {
   }
 }
 
+export const quotaMessages = new Map([
+  ['static_app_limit', '静态应用名额已满（10 个，含 Vite）。可在原目录更新已有应用。'],
+  ['backend_app_limit', '后端应用名额已满（1 个）。所有 Node.js 应用共用此名额，包括无数据库、SQLite、MySQL 和 PostgreSQL 应用。'],
+  ['app_limit', '已创建 11 个应用。请用 deploypop list 查看，回原目录更新，或用 deploypop link --app APP_ID 绑定已有应用。']
+])
+
 export async function request(origin, method, path, data, token, key) {
   const binary = Buffer.isBuffer(data)
   const publish = /^(apps|releases)(\/|$)/.test(path)
@@ -64,6 +70,11 @@ export async function request(origin, method, path, data, token, key) {
     })
   } catch { throw Object.assign(new Notice('网络连接中断，请稍后重试。'), { retryable: true }) }
   if (!response.ok) {
+    if (publish && response.status === 429) {
+      const detail = await response.json().catch(() => null)
+      const message = quotaMessages.get(detail?.status)
+      if (message) throw Object.assign(new Notice(message), { status: 429 })
+    }
     const interrupted = binary && [408, 502, 504].includes(response.status)
     const message = interrupted ? '上传连接超时，请用 deploypop status 核对进度，未完成时在原目录重试 deploypop deploy。' : (publish && ({
       400: '项目或请求信息不完整。',
