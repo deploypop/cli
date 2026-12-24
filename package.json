@@ -1,10 +1,28 @@
 {
   "name": "deploypop",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Deploy a web project from its directory and verify the HTTPS share link with DeployPop. Hosted access is invite-only.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deploypop/cli.git"
+  },
+  "license": "UNLICENSED",
+  "files": [
+    "bin/deploypop.js",
+    "src/auth.js",
+    "src/data.js",
+    "src/migration.js",
+    "src/preview.js",
+    "src/projects.js",
+    "src/share.js"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "bin": {
-    "deploypop": "./bin/deploypop.js"
+    "deploypop": "bin/deploypop.js"
   },
   "engines": {
     "node": ">=20"

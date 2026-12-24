@@ -2,21 +2,31 @@
 
 Deploy an existing project to a private environment or the invite-only HTTPS pilot. Follow the build, verify the release at the same address and roll back to a previous image.
 
-[Architecture decision · 资源模型](docs/architecture/002-service-bindings.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
+## 一条命令部署
 
-[Go server](https://github.com/deploypop/server) · The CLI stays in this repository. The server owns resource bindings and release verification.
-
-**Status** · In development. No package is available to install yet.
-
-## 托管内测
-
-目前仅限获邀账号。在本仓库用 Node.js 20 或更高版本执行一次 `npm ci --ignore-scripts`，将本仓库的 `bin/deploypop.js` 链接为 PATH 中的 `deploypop`。也可以直接执行 `node /path/to/cli/bin/deploypop.js deploy`。进入项目目录运行
+准备 Node.js 20 或更高版本、npm 和可用的系统凭据库。进入要发布的项目目录，在交互式终端运行
 
 ```sh
-deploypop deploy
+npx deploypop deploy
 ```
 
-没有登录会话时默认连接托管入口。首次输入获邀邮箱和邮件中的 8 位验证码，直接继续同一条部署命令。无需单独注册、输入邀请码或预先运行 login。验证码 5 分钟有效，60 秒后可输入 r 重发。请仅在自己发起登录的终端输入。未收到时检查垃圾邮件及邮箱拼写，未获邀时联系邀请人。已登录会话在有效期内复用。每次上传前请核对文件和服务地址并确认。持有链接的访客无需登录，域名会出现在公开证书日志中。请勿发布敏感内容。命令从本机核对 HTTPS、版本和镜像摘要后显示可分享链接。网络异常时用 `deploypop status` 复查。已有会话沿用原服务，换服务前先退出。尚无公开 npm 安装包。
+1. 首次使用时，npx 可能提示下载 `deploypop`。核对包名和版本后确认，无需全局安装或克隆仓库。
+2. 托管服务仅限获邀邮箱。首次输入邮箱和邮件中的 8 位验证码。同一条命令会继续部署。验证码 5 分钟有效，60 秒后可输入 r 重发。只在发起登录的终端输入。
+3. 核对服务地址、上传清单和数据计划。确认后才会上传。应用可被公开访问，域名会进入公开证书日志。请勿发布敏感内容。
+4. 等到终端显示“可分享”，复制 HTTPS 链接给访客。CLI 会核对响应中的版本和镜像摘要。访客无需登录 DeployPop。
+
+更新时在原目录再运行同一条命令。有效会话会复用，应用地址保持不变。已有会话沿用原服务，换服务前先退出。没收到邮件时检查垃圾邮件、邮箱拼写与邀请资格。
+
+| 操作 | 命令 |
+| --- | --- |
+| 只在本机预览文件 | `npx deploypop preview` |
+| 查询状态、复查分享地址 | `npx deploypop status` |
+| 查看 CLI 版本 | `npx deploypop --version` |
+| 退出本机登录 | `npx deploypop logout` |
+
+也可以用 `npm install -g deploypop` 安装。下文和终端提示中的 `deploypop` 命令，未全局安装时在前面加 `npx` 即可。macOS 使用钥匙串，Windows 使用系统凭据管理器，Linux 需要可用的 Secret Service。请保留 npm 的平台可选依赖。
+
+[Architecture decision · 资源模型](https://github.com/deploypop/cli/blob/main/docs/architecture/002-service-bindings.md) · [Diagram · 架构图](https://github.com/deploypop/cli/blob/main/docs/architecture/resource-model.svg) · [Go server](https://github.com/deploypop/server)
 
 如需在同一台电脑使用多个账号，可选设 `DEPLOYPOP_PROFILE`，例如 `DEPLOYPOP_PROFILE=demo deploypop deploy`。该名称只选择本机系统凭据库条目。不同账号仍需分别使用自己的项目目录，不会接管另一账号的目录绑定。默认用法无需设置。
 
@@ -84,9 +94,9 @@ node bin/deploypop.js deploy /path/to/app --local
 
 当前支持静态目录、常规 npm Vite 项目和带 start 的 Node.js 服务。缺少 package-lock.json 时会尝试在独立沙箱临时解析公开 npm 依赖，保留锁文件更利于复现。安装钩子和构建命令需要能离线运行。Vite 默认读取 dist，Node.js 服务应监听环境变量 PORT。私有依赖、复杂工作区和包含符号链接的构建产物仍需适配。
 
-## Sign in · 邮箱登录
+## 本地开发服务的邮箱登录
 
-使用 Node.js 20 或更高版本。在本仓库执行 `npm ci --ignore-scripts` 安装系统凭据库绑定。没有发布 npm 包，无需全局安装。
+使用 Node.js 20 或更高版本。在本仓库执行 `npm ci --ignore-scripts` 安装系统凭据库绑定。
 
 在 [server](https://github.com/deploypop/server) 目录运行 `make dev`，保持终端打开。另开终端，在本仓库运行以下命令。
 
