@@ -7,7 +7,7 @@ const args = process.argv.slice(2)
 const usage = 'Usage: deploypop [preview [directory]] [--json] [--runtime static|vite|node]\nLocal preview only. No build or upload.'
 if (args.includes('--help') || args.includes('-h')) {
   console.log(usage + '\n' + help + '\n' + projectHelp)
-} else if (['deploy', 'list', 'link', 'unlink', 'status', 'history', 'rollback'].includes(args[0])) {
+} else if (['deploy', 'list', 'link', 'unlink', 'status', 'logs', 'history', 'rollback'].includes(args[0])) {
   await projectCommand(args)
 } else if (['login', 'whoami', 'sessions', 'logout'].includes(args[0])) {
   await authCommand(args)

@@ -10,6 +10,7 @@ deploypop list
 deploypop link [directory] --app APP_ID
 deploypop unlink [directory]
 deploypop status [directory]
+deploypop logs [directory]
 deploypop history [directory]
 deploypop rollback VERSION [directory]`
 
@@ -86,6 +87,34 @@ function summary(release, print, compact = false) {
   print('发布 ID ' + safe(release.release_id))
 }
 
+function runtimeSummary(result, print) {
+  const state = ({
+    running: '在线，原地址和版本核对通过',
+    unhealthy: '当前检查未通过，平台会继续检查',
+    unknown: '暂无近期观测，无法确认在线状态',
+    unpublished: '尚无验收通过的版本',
+    stopped: '已停止',
+    sleeping: '休眠中'
+  })[result.state] || '状态未知'
+  const at = value => safe(new Date(value).toLocaleString())
+  print('运行状态' + (result.ordinal ? ' v' + result.ordinal : '') + ' · ' + state +
+    (result.observed_at ? ' · ' + at(result.observed_at) : ''))
+  if (!result.reason) return
+  const exit = /^PROCESS_EXIT_(-?\d+)$/.exec(result.reason)
+  const reason = exit ? '程序退出，退出码 ' + exit[1] : ({
+    NODE_UNAVAILABLE: '运行节点暂时不可用',
+    TASK_REPLACED: '运行实例发生更换',
+    TASK_UNAVAILABLE: '运行实例未就绪',
+    GATEWAY_NETWORK: '网关连接应用网络失败',
+    GATEWAY_UNAVAILABLE: '网关暂时不可用',
+    GATEWAY_RESTARTED: '网关已重启',
+    HTTP_CHECK_FAILED: '原地址响应或版本检查未通过',
+    BINDING_CHANGED: '运行目标校验未通过'
+  })[result.reason] || safe(result.reason)
+  print('最近异常 · ' + reason + (result.incident_at ? ' · ' + at(result.incident_at) : ''))
+  if (result.recovered_at) print('恢复确认 · ' + at(result.recovered_at))
+}
+
 // The same key always refers to the same immutable snapshot. A lost PUT
 // response is reconciled against the server before another byte is sent.
 async function deliver(call, release, zip) {
@@ -152,6 +181,16 @@ export async function project(args, io) {
     if (!rows.length) print('暂无发布记录。')
     return
   }
+  if (cmd === 'logs') {
+    if (!state.app) throw new Notice('本目录还没有绑定应用。')
+    const data = await call('GET', 'apps/' + state.app + '/logs')
+    runtimeSummary(data, print)
+    if (!data.logs_at) return print('尚未收到运行日志。')
+    print('运行日志 · 采集于 ' + safe(new Date(data.logs_at).toLocaleString()))
+    if (!data.lines?.length) return print('最近 24 小时内没有日志。')
+    for (const line of data.lines) print('  │ ' + safe(line))
+    return
+  }
   if (cmd === 'status') {
     if (!state.app) throw new Notice('本目录还没有绑定应用。')
     const a = await call('GET', 'apps/' + state.app)
@@ -159,6 +198,11 @@ export async function project(args, io) {
     const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
     if (id) summary(await call('GET', 'releases/' + id), print)
     else print('当前无进行中的发布。')
+    if (a.verified_release_id) {
+      const runtime = await call('GET', 'apps/' + state.app + '/runtime')
+      runtimeSummary(runtime, print)
+      if (runtime.reason) print('查看运行日志请用 deploypop logs。')
+    }
     return
   }
   return locked(db, path, async () => {

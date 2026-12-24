@@ -17,3 +17,7 @@ CLI 继续用 JavaScript 编写，负责本地预览、用户确认、上传和�
 历史面板绑定先保留。切换前暂停双写，逐项核对既有 ID、归属、域名、环境、数据和备份。不得按名称猜测映射或自动删除旧资源。确认新目标版本与业务数据后再切流。此变更只修订设计，未迁移任何应用。
 
 Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/main/internal/postgres/integration_test.go)覆盖跨工作区访问、重复发布、版本指针及失败保留旧版。邮箱登录、个人工作区和设备会话已接入，见[登录流程](https://github.com/deploypop/server/blob/main/docs/login.md)。上传已接入。目录绑定与待重试请求保存在项目之外，切换账号或服务时需要再次确认绑定。重复登记、丢失回执、换目录绑定和更新已经本地验证。启用 [Build Agent](https://github.com/deploypop/server/blob/main/docs/build.md) 后，CLI 继续按发布 ID 查询，直到镜像交付或构建失败。管理端核对镜像摘要并登记部署任务后返回 built，已验证指针保持不变。在已配置 [Publisher 和 Gateway](https://github.com/deploypop/server/blob/main/docs/publisher.md) 的私有环境，CLI 随后等待版本验收。逻辑服务和地址保留，候选使用独立 Swarm 服务。原地址核对通过后更新实际绑定。失败保留旧版，试切换期间可能短暂报错。指定历史版本回滚会新建发布，复用原镜像并重新验收。跨设备连续使用仍待验证。
+
+## 运行状态与日志
+
+2026-12-24 在私有环境接入[持续观测与自动恢复](https://github.com/deploypop/server/blob/main/docs/runtime.md)。status 保留最近尝试及验收记录，另查当前版本的状态、观测时间、最近异常和恢复时间。logs 仅使用目录绑定，读取同一工作区当前版本的有界日志。两者都不启动构建。运行故障由平台处理，CLI 无需常驻。观测过期显示未知，单副本恢复期间可能短暂中断。

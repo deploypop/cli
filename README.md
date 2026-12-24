@@ -21,7 +21,8 @@ node bin/deploypop.js deploy /path/to/app --local
 | 需要做什么 | 在本仓库执行 |
 | --- | --- |
 | 仅本机预览 | `node bin/deploypop.js preview /path/to/app` |
-| 查版本 | `node bin/deploypop.js status /path/to/app` |
+| 查当前运行状态和最近异常 | `node bin/deploypop.js status /path/to/app` |
+| 看当前版本的运行日志 | `node bin/deploypop.js logs /path/to/app` |
 | 看最近 100 次发布 | `node bin/deploypop.js history /path/to/app` |
 | 确认恢复到 v1 | `node bin/deploypop.js rollback 1 /path/to/app` |
 | 找到自己的应用 ID | `node bin/deploypop.js list` |
@@ -29,6 +30,14 @@ node bin/deploypop.js deploy /path/to/app --local
 | 解除本机绑定，保留服务端应用 | `node bin/deploypop.js unlink /path/to/app` |
 
 目录绑定和待重试请求号保存在用户主目录下的 `.deploypop/projects`，不写入项目，Token 只进系统凭据库。账号、服务或工作区改变时会停止上传。临时服务重建会清空服务端数据，重新使用旧项目时先解除本机绑定。网络中断后重跑原命令，未变的内容可以复用待确认请求。确认替换会在登记新版时取消尚未领取的构建或部署任务，之后即使新版上传失败，也不会自动恢复该任务。
+
+## 应用出问题时
+
+启用[运行观测](https://github.com/deploypop/server/blob/main/docs/runtime.md)后，在应用目录执行 `deploypop status`。例如 v2 构建失败时，仍可以看到 v1 的运行状态。观测超过 30 秒会显示未知。最近异常和恢复时间单独列出，运行实例重启不会改变版本号。
+
+用 `deploypop logs` 查看当前已验收版本最近采集的标准输出和标准错误，最多 50 行。CLI 显示采集时间，行内时间戳使用 UTC。采集有延迟，常见凭据会被遮盖，请避免打印或分享敏感信息。先前禁用运行日志的旧版需要重新部署才能开始采集。
+
+程序异常退出、运行机恢复和网关重启时，平台会尝试恢复原地址。恢复期间请求可能失败。若程序反复退出，请核对退出码和运行日志，再决定修复或回滚。
 
 ## 查看发布结果和恢复版本
 

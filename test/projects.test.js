@@ -213,3 +213,31 @@ test('a different verified version cannot complete this deployment', async t => 
   }
   await assert.rejects(project(['deploy', root], io), /不一致/)
 })
+
+test('status distinguishes a failed update from current health and logs use only the bound app', async t => {
+  const { root, io, me } = fixture(t)
+  const app = randomUUID(), current = randomUUID(), latest = randomUUID()
+  const output = []
+  io.print = s => output.push(s)
+  let state = 'unknown'
+  io.send = async (_, method, path) => {
+    assert.equal(method, 'GET')
+    if (path === 'me') return me
+    if (path === 'apps/' + app) return { app_id: app, name: 'quote', latest_release_id: latest, verified_release_id: current }
+    if (path === 'releases/' + latest) return { release_id: latest, ordinal: 2, status: 'failed', error_code: 'BUILD_FAILED' }
+    if (path === 'apps/' + app + '/runtime') return { state, ordinal: 1, reason: 'PROCESS_EXIT_42' }
+    assert.equal(path, 'apps/' + app + '/logs')
+    return { state, ordinal: 1, reason: 'PROCESS_EXIT_42', recovered_at: '2026-01-01T12:00:00Z',
+      logs_at: '2026-01-01T12:00:00Z', lines: ['hello\r\nworld\u202e'] }
+  }
+  await assert.rejects(project(['logs', root], io), /还没有绑定/)
+  await project(['link', root, '--app', app], io)
+  await project(['status', root], io)
+  assert.ok(output.some(s => s.includes('v2 · 发布失败')))
+  assert.ok(output.some(s => s.includes('运行状态 v1') && s.includes('无法确认在线状态')))
+  assert.ok(output.some(s => s.includes('退出码 42')))
+  state = 'running'
+  await project(['logs', root], io)
+  assert.ok(output.some(s => s.includes('恢复确认')))
+  assert.equal(output.at(-1), '  │ helloworld')
+})
