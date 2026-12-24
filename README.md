@@ -1,6 +1,6 @@
 # DeployPop CLI
 
-Deploy an existing project to a configured private environment. Follow the build, verify the release at the same address and roll back to a previous image.
+Deploy an existing project to a private environment or the invite-only HTTPS pilot. Follow the build, verify the release at the same address and roll back to a previous image.
 
 [Architecture decision · 资源模型](docs/architecture/002-service-bindings.md) · [Diagram · 架构图](docs/architecture/resource-model.svg)
 
@@ -8,7 +8,17 @@ Deploy an existing project to a configured private environment. Follow the build
 
 **Status** · In development. No package is available to install yet.
 
-## 从已有项目发起部署
+## 托管内测
+
+目前仅限获邀账号。在本仓库用 Node.js 20 或更高版本执行一次 `npm ci --ignore-scripts`，将本仓库的 `bin/deploypop.js` 链接为 PATH 中的 `deploypop`。也可以直接执行 `node /path/to/cli/bin/deploypop.js deploy`。进入项目目录运行
+
+```sh
+deploypop deploy
+```
+
+没有登录会话时默认连接托管入口。首次需要验证身份，每次上传前会列出文件和服务地址，请核对后确认。持有链接的访客无需登录，域名会出现在公开证书日志中。请勿发布敏感内容。命令从本机核对 HTTPS、版本和镜像摘要后显示可分享链接。网络异常时用 `deploypop status` 复查。已有会话沿用原服务，换服务前先退出。尚无公开 npm 安装包。
+
+## 连接本地开发服务
 
 在 [server](https://github.com/deploypop/server) 目录用 `make dev` 启动临时服务。在本仓库用 Node.js 20 或更高版本执行一次 `npm ci --ignore-scripts`，然后运行下方命令，把路径换成你的项目目录。
 
@@ -87,7 +97,7 @@ node bin/deploypop.js logout
 
 输入邮箱，再从服务端提示的临时收件目录打开最新 .eml，输入隐藏的 8 位验证码。开发模式只连接本机，不会给外部邮箱发信。首次登录自动建立个人工作区。验证码 5 分钟内有效，60 秒后可以输入 r 重发。
 
-连接自己信任的 HTTPS 服务时运行 `node bin/deploypop.js login`，按提示输入服务地址，或通过 `login --api https://HOST` 显式选择。服务端需要[配置邮件投递](https://github.com/deploypop/server/blob/main/docs/login.md)。请勿使用陌生人提供的服务或转发验证码。
+连接自己的 HTTPS 服务时通过 `login --api https://HOST` 显式选择。服务端需要[配置邮件投递](https://github.com/deploypop/server/blob/main/docs/login.md)。请勿使用陌生人提供的服务或转发验证码。
 
 - 服务地址和 Token 一起保存在系统凭据库。项目文件不能覆盖登录地址，登录请求不跟随重定向。有效会话会自动复用，切换账号或服务前先退出。
 - macOS 使用钥匙串，Windows 使用系统凭据管理器，Linux 需要可用的 Secret Service。凭据库不可用时不会降级到明文文件。登录成功却无法存储时会尝试撤销新会话。

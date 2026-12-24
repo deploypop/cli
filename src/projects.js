@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathSync, statSync, closeSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
+import { verifyShare } from './share.js'
+import { managed, Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
 import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
@@ -164,6 +165,22 @@ export async function project(args, io) {
     print('请检查清单，自动扫描可能遗漏写在源码中的凭据。')
   }
   const { origin, token, me } = await runAuth(login, io)
+  async function report(result) {
+    if (origin !== managed) return summary(result, print)
+    summary({ ...result, url: undefined }, print)
+    const current = result.status === 'verified'
+    if (!current && !validID(result.verified_release_id)) return
+    try {
+      const live = current ? result : await call('GET', 'releases/' + result.verified_release_id)
+      if (live.app_id !== state.app || live.release_id !== result.verified_release_id || live.status !== 'verified')
+        throw new Notice('当前版本已变化，请用 deploypop status 复查。')
+      print('正在从本机核对公网 HTTPS 和发布版本…')
+      print((current ? '可分享 ' : '上次成功版本 v' + live.ordinal + ' · ') + await verifyShare(live, io.getPublic, io.wait))
+    } catch (err) {
+      if (current) throw err
+      print('先前版本的公网地址暂未核对通过。')
+    }
+  }
   const call = async (method, path, body, key) => {
     try { return await send(origin, method, path, body, token, key) }
     catch (err) {
@@ -209,7 +226,7 @@ export async function project(args, io) {
     if (a.database_engine) print('已预留业务库 · ' + safe(a.database_engine))
     if (a.sqlite_file) print('持久化目录 data/ · SQLite ' + safe(a.sqlite_file))
     const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
-    if (id) summary(await call('GET', 'releases/' + id), print)
+    if (id) await report(await call('GET', 'releases/' + id))
     else print('当前无进行中的发布。')
     if (a.verified_release_id) {
       const runtime = await call('GET', 'apps/' + state.app + '/runtime')
@@ -257,6 +274,7 @@ export async function project(args, io) {
       throw new Notice('本应用已有业务库，本次没有识别到相同的数据库类型和连接变量。原库保留，请核对项目。')
     if (a?.sqlite_file && a.sqlite_file !== snap.data.sqlite_file)
       throw new Notice('本应用已有数据绑定，本次未识别到相同的 SQLite 文件。请核对目录和文件名，原卷保留。')
+    if (origin === managed) print('上线后任何人都能访问应用，域名会进入公开证书日志。请确认页面和公开接口不会泄露数据。')
     const initial = !a?.verified_release_id && !a?.database_engine && !a?.sqlite_file
     if (empty && !initial) throw new Notice('已有绑定不能使用 --empty，原数据保留。')
     if (empty) print('已明确跳过本机数据和附件。不会清除已有数据。')
@@ -332,7 +350,7 @@ export async function project(args, io) {
         const until = Date.now() + 14 * 60 * 1000
         let phase, failures = 0
         while (stages.includes(result.status) && Date.now() < until) {
-          if (phase !== result.status) summary(result, print, Boolean(phase))
+          if (phase !== result.status) summary(origin === managed ? { ...result, url: undefined } : result, print, Boolean(phase))
           phase = result.status
           await (io.wait || wait)(2000)
           try {
@@ -351,7 +369,7 @@ export async function project(args, io) {
       if (publish && result.status === 'verified' &&
           (result.verified_release_id !== result.release_id || !result.url || !result.image_digest))
         throw new Notice('本次版本与最新验收记录不一致，请用 deploypop status 核对。')
-      summary(result, print)
+      await report(result)
       if (result.status === 'verified' && result.migration_received)
         print('启动前已完成首次迁移和内容校验。请核对应用启动后的业务记录及附件。')
       if (result.status === 'verified' && result.database_engine)

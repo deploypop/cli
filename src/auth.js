@@ -2,6 +2,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 
+export const managed = 'https://api.deploypop.com'
 const local = 'http://127.0.0.1:8080'
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const tokenPattern = /^[a-f0-9-]{36}\.[a-f0-9]{64}$/
@@ -63,7 +64,8 @@ export async function request(origin, method, path, data, token, key) {
     })
   } catch { throw Object.assign(new Notice('网络连接中断，请稍后重试。'), { retryable: true }) }
   if (!response.ok) {
-    const message = (publish && ({
+    const interrupted = binary && [408, 502, 504].includes(response.status)
+    const message = interrupted ? '上传连接超时，请用 deploypop status 核对进度，未完成时在原目录重试 deploypop deploy。' : (publish && ({
       400: '项目或请求信息不完整。',
       404: '找不到应用或发布记录。请核对账号、服务地址和目录绑定。',
       409: path.endsWith('/rollbacks')
@@ -76,13 +78,13 @@ export async function request(origin, method, path, data, token, key) {
       503: '上传服务暂不可用，请稍后重试。'
     })[response.status]) || {
       400: '请检查邮箱和输入格式。',
-      401: '会话无效或已过期，请重新登录。',
+      401: origin === managed && path === 'auth/challenges' ? '当前仅限获邀内测账号，请核对邮箱。' : '会话无效或已过期，请重新登录。',
       403: '撤销其他设备需要最近 5 分钟内登录。请先退出当前设备，再重新登录。',
       404: '未找到这台设备。',
       429: '请求过于频繁，请稍后再试。',
       503: '登录服务暂不可用，请稍后再试。'
     }[response.status] || '请求失败，请稍后重试。'
-    throw Object.assign(new Notice(message), { status: response.status, retryable: response.status >= 500 })
+    throw Object.assign(new Notice(message), { status: response.status, retryable: interrupted || response.status >= 500 })
   }
   if (response.status !== 204) {
     try { return await response.json() }
@@ -98,7 +100,7 @@ function show(me, print) {
 }
 
 async function signIn(origin, ask, send, print) {
-  print('登录 ' + origin + '。首次验证后会自动创建个人账号和工作区。')
+  print('登录 ' + origin + (origin === managed ? '。目前仅限获邀内测账号。' : '。首次验证后会自动创建个人账号和工作区。'))
   const email = await ask('邮箱：')
   const secret = randomBytes(32)
   const proof = secret.toString('hex')
@@ -189,7 +191,7 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
     if (cmd === 'logout' && !target) return print('本机已退出。')
     throw new Notice('请先执行 deploypop login。')
   }
-  const origin = endpoint(flag === '--local' ? local : value ?? await ask('可信的 DeployPop 服务地址（HTTPS）：'))
+  const origin = endpoint(flag === '--local' ? local : value ?? managed)
   const result = await signIn(origin, ask, send, print)
   try {
     vault.setPassword(JSON.stringify({ origin, token: result.token }))

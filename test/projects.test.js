@@ -542,3 +542,16 @@ test('old servers and mismatched migration receipts cannot trigger a source uplo
   await assert.rejects(project(['deploy', root], io), /回执不一致/)
   assert.equal(migrations, 1)
 })
+
+test('managed deploy warns before confirmation and does not create an app on cancellation', async t => {
+  const { root, io, token } = fixture(t)
+  io.vault.getPassword = () => JSON.stringify({ origin: 'https://api.deploypop.com', token })
+  const lines = []
+  io.print = line => lines.push(line)
+  io.ask = async () => {
+    assert.ok(lines.some(line => line.includes('任何人都能访问')))
+    return 'n'
+  }
+  await project(['deploy', root], io)
+  assert.ok(lines.at(-1).includes('未上传'))
+})

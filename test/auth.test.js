@@ -100,3 +100,13 @@ test('failed logout retains credentials for retry, 401 clears stale tokens', asy
   await assert.rejects(run('whoami'), /expired/)
   assert.equal(vault.getPassword(), null)
 })
+
+test('fresh managed login does not ask for an endpoint', async () => {
+  const { run, io } = fixture()
+  const send = io.send
+  io.send = (origin, ...args) => {
+    assert.equal(origin, 'https://api.deploypop.com')
+    return send('http://127.0.0.1:8080', ...args)
+  }
+  await run('login')
+})
