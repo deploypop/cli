@@ -12,7 +12,7 @@ const orms = new Map([
   ['knex', 'Knex'], ['drizzle-orm', 'Drizzle'], ['drizzle-kit', 'Drizzle'], ['mongoose', 'Mongoose'],
   ['kysely', 'Kysely'], ['sqlalchemy', 'SQLAlchemy']
 ])
-const key = /^(?:(?:\w+_)?(?:DB|DATABASE|MYSQL|POSTGRES(?:QL)?|SQLITE|MONGO(?:DB)?)_(?:URL|URI|DSN|CONNECTION(?:_STRING)?|DRIVER|TYPE|DIALECT|CLIENT|HOST(?:NAME)?|PORT|USER(?:NAME)?|PASSWORD|PASS|NAME|DB|DATABASE|SOCKET|FILE(?:NAME)?|PATH|DB_LOCATION)(?:_FILE)?|PG(?:HOST|PORT|USER|PASSWORD|DATABASE)|DIRECT_URL|SQLALCHEMY_DATABASE_URI)$/i
+const key = /^(?:(?:\w+_)?(?:DB|DATABASE|MYSQL|POSTGRES(?:QL)?|SQLITE|MONGO(?:DB)?)_(?:URL|URI|DSN|CONNECTION(?:_STRING)?|DRIVER|TYPE|DIALECT|CLIENT|HOST(?:NAME)?|PORT|USER(?:NAME)?|PASSWORD|PASS|NAME|DB|DATABASE|DATABASE_NAME|SOCKET|FILE(?:NAME)?|PATH|DB_LOCATION)(?:_FILE)?|PG(?:HOST|PORT|USER|PASSWORD|DATABASE)|DIRECT_URL|SQLALCHEMY_DATABASE_URI)$/i
 const dirKey = /^(?:\w+_)?(?:UPLOADS?|DATA|FILES?|MEDIA|ATTACHMENTS?|STORAGE)_(?:DIR(?:ECTORY)?|PATH|ROOT|FOLDER)$/i
 const sample = /(?:^|[._-])(?:example|sample|template|dist)(?:[._-]|$)/i
 const nonRuntime = /(?:^|\/)(?:__tests__|tests?|spec|fixtures?|docs?|e2e|cypress|examples?|samples?|benchmarks?)\/|\.(?:test|spec|min)\./i
@@ -48,7 +48,8 @@ export function dataInspector() {
       if (variables.size >= 64) { incomplete = true; return }
       variables.set(name, { name, purpose, sources: {} })
     }
-    variables.get(name).sources[source] ??= file
+    const sources = variables.get(name).sources
+    if (!sources[source] || (source === 'code' && /\.[cm]?[jt]sx?$/i.test(file))) sources[source] = file
   }
   function store(path, kind, file, protect = false) {
     path = path.replace(/^\.\//, '').replace(/\/$/, '')
@@ -221,6 +222,28 @@ export function dataInspector() {
   return { entry, inspect, result, protects, sqlite }
 }
 
+// A managed server is appropriate only when the shipped Node source selects
+// the engine and refers to a supported connection contract. Never forward
+// values, arbitrary environment keys, or service addresses to the API.
+export function databasePlan(data, files) {
+  const primary = data.engines[0]
+  const engine = { MySQL: 'mysql', PostgreSQL: 'postgresql' }[primary?.name]
+  if (!engine || data.status !== 'explicit' || data.incomplete) return
+  const shipped = new Set(files)
+  const runtime = file => shipped.has(file) && /\.(?:[cm]?[jt]sx?|prisma)$/i.test(file)
+  if (!runtime(primary.file)) return
+  const names = new Set(data.variables.filter(v => runtime(v.sources.code)).map(v => v.name))
+  const pg = engine === 'postgresql'
+  const supported = [
+    ['DATABASE_URL', 'DB_URL', 'DB_CONNECTION_STRING', ...(pg ? ['POSTGRES_URL', 'POSTGRESQL_URL'] : ['MYSQL_URL'])],
+    ['DB_HOST', 'DB_USER|DB_USERNAME', 'DB_PASSWORD|DB_PASS', 'DB_DATABASE|DB_NAME|DB_DATABASE_NAME'],
+    ...(pg ? [['PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'], ['POSTGRES_HOST', 'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB']]
+      : [['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DATABASE|MYSQL_DB']])
+  ]
+  if (supported[0].some(name => names.has(name)) ||
+      supported.slice(1).some(group => group.every(key => key.split('|').some(name => names.has(name))))) return engine
+}
+
 export function dataSummary(data) {
   const labels = { explicit: '明确', candidate: '候选', ambiguous: '多种可能，需核对', none: '未发现数据库线索' }
   const levels = { example: '示例', dependency: '依赖', candidate: '候选', explicit: '明确' }
@@ -236,7 +259,10 @@ export function dataSummary(data) {
   for (const item of data.initialization.slice(0, 3)) lines.push(item.kind + ' · ' + JSON.stringify(item.file))
   if (data.initialization.some(item => /\.sql$/i.test(item.file))) lines.push('SQL 文件已排除。请核对启动或升级是否依赖这些文件。')
   if (data.incomplete) lines.push('仅完成部分静态检查，请核对未分析的配置。')
-  if (data.sqlite_file) {
+  if (data.database_engine) {
+    lines.push('计划自动创建或复用独立 ' + (data.database_engine === 'mysql' ? 'MySQL' : 'PostgreSQL') + '，启动时注入业务账号和连接变量。')
+    lines.push('首次使用空库，表结构由应用初始化。不导入本机数据，不挂载附件目录。更新和代码回滚复用当前库，请核对启动脚本。')
+  } else if (data.sqlite_file) {
     lines.push('计划自动创建或复用 SQLite · data/' + data.sqlite_file + '，只保留 data/ 下的数据和附件。')
     lines.push('首次使用空库，不导入本机数据。更新时会短暂停机，代码回滚不恢复数据。')
   } else if (data.status !== 'none' || data.storage.length || data.variables.length || data.incomplete)

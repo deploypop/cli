@@ -41,7 +41,10 @@ node bin/deploypop.js deploy /path/to/app --local
 - CLI 排除常见本地库、SQL 文件、上传和附件目录，以及部分配置指向的项目内路径。请核对自定义目录和启动时需要的 SQL 文件。检查按常见语法匹配，单文件 1 MiB、合计 12 MiB、单行 8192 字符，动态路径、长行和其他写法可能漏判。源码中的连接信息或疑似口令可能阻止上传，包括示例。
 - 在已配置[持久化发布](https://github.com/deploypop/server/blob/main/docs/publisher.md)的私有环境，Node 项目若明确使用单个 SQLite 文件，例如 `data/notes.db`，预览会显示自动建库计划。确认后额外发送文件名 `sqlite_file`，无需手建卷、设置变量或另写配置。独立测试包（根目录下自带 package.json 的 test、tests、spec 或 __tests__，且 start 未直接引用）会列为省略项，请检查启动和构建所需文件。
 - 首次从空库启动，表结构由应用初始化。更新仍运行 `deploypop deploy`。同一服务在固定节点复用 `/app/data`，设置 `DATA_DIR=/app/data`，仅保留该目录内的数据库和附件。CLI 排除对应本机 data/，不会导入旧数据。文件名以字母或数字开头，主名最多 63 个英文字母、数字、下划线或连字符，扩展名为 .db、.sqlite 或 .sqlite3。已有绑定缺失或改名会暂停更新。
-- 预览只代表静态推断，请核对真实路径。若没有建库计划，或应用还依赖 MySQL、PostgreSQL、外部连接、其他上传目录或额外迁移，请先核对运行条件。平台不会代为处理这些依赖。即使首页验收通过，也应检查业务读写。单机卷没有自动备份，切换会短暂中断。
+- 在启用[私有数据库发布](https://github.com/deploypop/server/blob/main/docs/publisher.md)的环境中，Node 项目明确使用 MySQL 或 PostgreSQL，并在要上传的代码里引用受支持的连接变量时，原命令也能创建独立业务库。预览中的 `database_engine` 为 `mysql` 或 `postgresql`。首次从空库启动，更新、重建及代码回滚复用当前库。平台不会导入本机数据或单独运行建表、迁移脚本。
+- 支持 `DATABASE_URL`、`DB_URL`、`DB_CONNECTION_STRING` 和对应库的 URL 变量，或成组的主机、用户、密码、库名，例如 `DB_HOST`、`DB_USER`、`DB_PASSWORD`、`DB_NAME`。还支持常见 MYSQL_*、POSTGRES_* 和 PGHOST 等变量。仅发送引擎名，应用启动时获得该实例的连接变量。不会传递本机环境文件里的连接地址和凭据。
+- 预览是静态推断，请检查建库计划。示例、仅驱动依赖及多种可能均不触发自动建库。确认使用独立业务库前，请检查程序是否会清表或依赖外部库、特定 TLS 配置和其他业务参数。此模式不挂载应用附件目录。首页验收通过后仍应核对业务读写。单机卷没有自动备份。
+- 根目录 README.md 含疑似敏感信息且 Node 脚本未直接引用时，CLI 会排除并列出警告。运行确实依赖它时请先清理内容。其他源码的凭据检查仍会阻止上传。
 
 ## 应用出问题时
 

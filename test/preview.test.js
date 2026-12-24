@@ -208,3 +208,34 @@ test('resolve literal Node data paths without mistaking a submodule or a templat
   })
   assert.equal(preview(mixed).data.sqlite_file, undefined)
 })
+
+test('select a managed database only from shipped Node code with a supported contract', t => {
+  const pkg = { scripts: { start: 'node server.js' } }
+  const mysql = "const mysql = require('mysql2/promise'); mysql.createPool({})"
+  const pg = "import { Pool } from 'pg'; new Pool({})"
+  for (const [src, expected] of [
+    [pg + '; process.env.DATABASE_URL', 'postgresql'],
+    [pg + '; const { PGHOST, PGDATABASE, PGUSER, PGPASSWORD } = process.env', 'postgresql'],
+    [mysql + '; const { DB_HOST, DB_NAME, DB_USERNAME, DB_PASS } = process.env', 'mysql'],
+    [mysql + '; process.env.MYSQL_URL', 'mysql'],
+    [mysql + '; process.env.POSTGRES_URL', undefined],
+    [mysql + '; process.env.DB_HOST', undefined],
+    [pg + '; process.env.CUSTOM_URL', undefined],
+    [pg + '; ' + mysql + '; process.env.DATABASE_URL', undefined],
+    ["require('mysql2'); process.env.DATABASE_URL", undefined]
+  ]) {
+    const r = preview(project(t, { 'package.json': pkg, 'server.js': src, '.env.example': 'DATABASE_URL=mysql://example.invalid/db' }))
+    assert.equal(r.data.database_engine, expected, src)
+  }
+  const mixed = project(t, { 'package.json': pkg, 'server.js': pg, '.env': 'DATABASE_URL=postgres://local.invalid', 'tests/test.js': 'process.env.DATABASE_URL' })
+  assert.equal(preview(mixed).data.database_engine, undefined)
+})
+
+test('a risky Node README stays local and an explicit script dependency still blocks', t => {
+  const root = project(t, { 'package.json': { scripts: { start: 'node index.js' } }, 'index.js': '', 'README.md': 'mysql://app:readmeCanary@example.invalid/app' })
+  const r = preview(root)
+  assert.deepEqual(r.files, ['index.js', 'package.json'])
+  assert.doesNotMatch(JSON.stringify(r), /readmeCanary/)
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { start: 'node index.js', build: 'cat README.md' } }))
+  assert.throws(() => preview(root), /已阻止上传/)
+})

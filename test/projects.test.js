@@ -362,3 +362,35 @@ test('one confirmation sends just the SQLite basename, verifies the receipt and 
   await assert.rejects(project(['deploy', root], io), /已有数据绑定/)
   assert.equal(prompts, 2)
 })
+
+test('managed release sends only the engine, verifies receipt before upload and preserves binding', async t => {
+  const { root, io, me, put } = fixture(t)
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "const { Pool } = require('pg'); new Pool({connectionString: process.env.DATABASE_URL})")
+  put('.env', 'DATABASE_URL=postgres://local.invalid/privateCanary')
+  const app_id = randomUUID()
+  let attempts = 0, uploads = 0, release
+  io.ask = async () => 'y'
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id }
+    if (path === 'apps/' + app_id) return { app_id, database_engine: 'postgresql' }
+    if (path === 'apps/' + app_id + '/releases') {
+      assert.equal(body.database_engine, 'postgresql')
+      assert.doesNotMatch(JSON.stringify(body), /DATABASE_URL|privateCanary|local\.invalid|password|sqlite/)
+      release = { ...body, app_id, release_id: randomUUID(), ordinal: 1, status: 'waiting_upload' }
+      if (++attempts === 1) return { ...release, database_engine: undefined }
+      return release
+    }
+    assert.equal(method, 'PUT')
+    assert.deepEqual(Object.keys(unzipSync(body)), ['db.js', 'index.html', 'package.json'])
+    uploads++
+    return { ...release, status: 'queued' }
+  }
+  await assert.rejects(project(['deploy', root], io), /未确认数据绑定/)
+  assert.equal(uploads, 0)
+  await project(['deploy', root], io)
+  assert.equal(uploads, 1)
+  put('db.js', 'console.log(1)')
+  await assert.rejects(project(['deploy', root], io), /已有业务库/)
+})

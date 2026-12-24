@@ -1,7 +1,7 @@
 import { openSync, closeSync, fstatSync, readSync, lstatSync, readdirSync, realpathSync, constants } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { dataInspector, localData } from './data.js'
+import { dataInspector, localData, databasePlan } from './data.js'
 import ignore from 'ignore'
 import { zipSync } from 'fflate'
 
@@ -168,6 +168,16 @@ function collect(dir, selected, pack) {
       for (const [type, pattern] of reference ? risks : sourceRisks) {
         const at = text.search(pattern)
         if (at >= 0) {
+          // Never ship a risky root README as part of a Node app. A script
+          // referencing it needs the normal fail-closed credential check.
+          if (/^readme\.md$/i.test(path) && typeof start === 'string' && start.trim() &&
+              (!selected || selected === 'node') && !/readme\.md/i.test(JSON.stringify(pkg.scripts))) {
+            bytes -= entries[path].length
+            delete entries[path]
+            omitted.push({ path, reason: '说明文件含疑似敏感信息' })
+            warnings.add('已排除包含疑似凭据的 README.md，请核对应用是否依赖它。')
+            break
+          }
           let line = 1
           for (let i = 0; i < at; i++) if (data[i] === 10) line++
           if (data[at] === 10) line++
@@ -182,7 +192,7 @@ function collect(dir, selected, pack) {
     if (err instanceof PreviewError && (analysis.status !== 'none' || analysis.storage.length || analysis.variables.length || analysis.incomplete)) err.data = analysis
     throw err
   }
-  // Only the basename is sent. Neither a host path nor a project-defined mount
+  // Only the basename or engine is sent. Neither a host path nor a project-defined mount
   // destination can enter the release API.
   const sqlite = analysis.storage.filter(item => item.kind === '数据库路径')
   const file = sqlite[0]?.path.match(/^data\/([A-Za-z0-9][A-Za-z0-9_-]{0,62}\.(?:db|sqlite|sqlite3))$/)?.[1]
@@ -190,6 +200,9 @@ function collect(dir, selected, pack) {
       sqlite.length === 1 && file && !sqlite[0].example && files.includes(sqlite[0].file) &&
       /\.[cm]?[jt]sx?$/i.test(sqlite[0].file) && !analysis.incomplete && !files.some(path => /^data(?:\/|$)/i.test(path))) {
     analysis.sqlite_file = file
+  } else if (runtime === 'node') {
+    const engine = databasePlan(analysis, files)
+    if (engine) analysis.database_engine = engine
   }
   const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings], data: analysis }
   if (!pack) return report
