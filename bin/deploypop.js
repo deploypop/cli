@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { authCommand, help } from '../src/auth.js'
 import { projectCommand, projectHelp } from '../src/projects.js'
+import { dataSummary } from '../src/data.js'
 import { preview } from '../src/preview.js'
 
 const args = process.argv.slice(2)
@@ -29,11 +30,14 @@ if (args.includes('--help') || args.includes('-h')) {
       for (const skip of result.omitted) console.log('  - ' + JSON.stringify(skip.path), skip.reason)
       console.log(result.files.length, 'files,', result.bytes, 'bytes,', result.skipped, 'entries skipped.')
       for (const warning of result.warnings) console.log('Review:', warning)
+      for (const line of dataSummary(result.data)) console.log(line)
       console.log('No build or upload. Review files for secrets before sharing.')
     }
   } catch (err) {
     const message = err.code ? 'Cannot read project (' + err.code + ').' : err.message
-    console.error(json ? JSON.stringify({ error: message }) : message)
+    const { data } = err
+    if (data && !json) for (const line of dataSummary(data)) console.error(line)
+    console.error(json ? JSON.stringify({ error: message, data }) : message)
     process.exitCode = 1
   }
 }

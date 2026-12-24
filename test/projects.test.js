@@ -241,3 +241,89 @@ test('status distinguishes a failed update from current health and logs use only
   assert.ok(output.some(s => s.includes('恢复确认')))
   assert.equal(output.at(-1), '  │ helloworld')
 })
+
+test('check actual ZIP for custom upload paths, local data, SQL, WAL and extensionless SQLite', t => {
+  const { root, put } = fixture(t)
+  for (const dir of ['attachments', 'upload', 'media-inbox', 'private-files', 'app-data', 'assets']) {
+    mkdirSync(join(root, dir))
+    put(dir + '/item.txt', 'private')
+  }
+  put('assets/item.txt', 'public')
+  put('.env.local', 'DB_PASSWORD=private\nUPLOAD_DIR=private-files')
+  put('server.js', "const multer = require('multer')\nconst save = multer({dest:'media-inbox/'})\nconst DATA_DIR = './app-data'")
+  put('prod.sqlite-wal', 'private')
+  put('store', 'SQLite format 3\0private')
+  put('store-wal', 'private')
+  put('init.sql', 'private')
+  const snap = snapshot(root)
+  assert.deepEqual(Object.keys(unzipSync(snap.zip)), ['assets/item.txt', 'index.html', 'server.js'])
+  assert.equal(snap.data.engines[0].name, 'SQLite')
+  assert.equal(snap.data.status, 'candidate')
+  assert.equal(snap.data.storage.some(s => s.path === 'media-inbox'), true)
+  assert.doesNotMatch(JSON.stringify(snap.data), /private/)
+})
+
+test('deploy explains a choice before a single confirmation and cancels without creating an app', async t => {
+  const { root, put, io } = fixture(t)
+  put('db.js', "const options = [{ dialect: 'postgres' }, { dialect: 'mysql' }]")
+  const messages = []
+  io.print = line => messages.push(line)
+  let prompts = 0
+  io.ask = async question => {
+    prompts++
+    assert.match(question, /歧义/)
+    assert.match(messages.join(' '), /PostgreSQL.*MySQL.*不会自动建库/)
+    return ''
+  }
+  await project(['deploy', root], io)
+  assert.equal(prompts, 1)
+  assert.deepEqual(readdirSync(io.dir), [])
+})
+
+test('a local database type change during confirmation invalidates even an unchanged ZIP', async t => {
+  const { root, put, io } = fixture(t)
+  put('.env', 'DB_CONNECTION=mysql')
+  io.ask = async () => { put('.env', 'DB_CONNECTION=sqlite'); return 'y' }
+  await assert.rejects(project(['deploy', root], io), /发生变化/)
+  assert.deepEqual(readdirSync(io.dir), [])
+})
+
+test('a blocked deployment shows local data hints before any authentication or network call', async t => {
+  const { root, put, io } = fixture(t)
+  put('config.js', "const url = 'postgresql://hidden.invalid/app'")
+  const lines = []
+  io.print = line => lines.push(line)
+  io.send = io.ask = () => assert.fail('no network or confirmation')
+  await assert.rejects(project(['deploy', root], io), /已阻止上传/)
+  assert.match(lines.join(' '), /PostgreSQL/)
+  assert.doesNotMatch(lines.join(' '), /hidden|:\/\//)
+})
+
+test('confirmed deploy keeps the analysis local and sends only the existing release contract', async t => {
+  const { root, io, me, put } = fixture(t)
+  put('.env', 'DATABASE_URL=postgres://local.invalid/redacted')
+  put('app.db', 'localCanary')
+  const app_id = randomUUID()
+  let release, prompts = 0, uploads = 0
+  io.ask = async () => { prompts++; return 'y' }
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps') {
+      assert.deepEqual(Object.keys(body), ['name'])
+      return { app_id }
+    }
+    if (path === 'apps/' + app_id + '/releases') {
+      assert.deepEqual(Object.keys(body).sort(), ['replace_release_id', 'runtime', 'size_bytes', 'source_sha256'])
+      return release = { ...body, app_id, release_id: randomUUID(), ordinal: 1, status: 'waiting_upload' }
+    }
+    assert.equal(method, 'PUT')
+    assert.deepEqual(Object.keys(unzipSync(body)), ['index.html'])
+    uploads++
+    return { ...release, status: 'queued' }
+  }
+  await project(['deploy', root], io)
+  assert.equal(prompts, 1)
+  assert.equal(uploads, 1)
+  for (const name of readdirSync(io.dir))
+    assert.doesNotMatch(readFileSync(join(io.dir, name), 'utf8'), /DATABASE_URL|localCanary|local\.invalid|PostgreSQL/)
+})

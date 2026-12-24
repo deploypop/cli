@@ -74,3 +74,93 @@ test('a linked manifest cannot silently downgrade a project to a static site', t
   symlinkSync('manifest.json', join(root, 'package.json'))
   assert.throws(() => preview(root), /regular files/)
 })
+
+test('local settings and examples report only names, fixed types and source paths', t => {
+  const root = project(t, {
+    'index.html': '', '.gitignore': '.env',
+    '.env': 'DATABASE_URL=postgresql://hidden.invalid/databaseCanary\nDB_PASSWORD=localCanary',
+    '.env.example': 'DATABASE_URL=mysql://sample.invalid/demo\nMYSQL_PASSWORD=exampleCanary',
+    'src/config.ts': 'const url = process.env.DATABASE_URL',
+    'test/fake.js': 'const options = { dialect: "sqlite" }',
+    'docs/config.py': 'import sqlite3'
+  })
+  const json = run(root, 'preview', '--json')
+  assert.equal(json.status, 0)
+  const { data } = JSON.parse(json.stdout)
+  assert.equal(data.status, 'candidate')
+  assert.deepEqual(data.engines.map(e => [e.name, e.level]), [['PostgreSQL', 'candidate'], ['MySQL', 'example']])
+  assert.deepEqual(data.variables.find(v => v.name === 'DATABASE_URL').sources,
+    { code: 'src/config.ts', example: '.env.example', local: '.env' })
+  const output = run(root, 'preview').stdout
+  assert.match(output, /仅示例 · MYSQL_PASSWORD/)
+  assert.doesNotMatch(json.stdout + output, /Canary|invalid|:\/\//)
+})
+
+test('a template alone is never a selected database, and ignored or linked settings are not read', t => {
+  const root = project(t, {
+    'index.html': '', '.env.example': 'DATABASE_URL=file:./sample.db',
+    '.deploypopignore': '.env.prod', '.env.prod': 'PGUSER=private',
+    'secrets.txt': 'MYSQL_PASSWORD=private'
+  })
+  symlinkSync('secrets.txt', join(root, '.env'))
+  const { data } = preview(root)
+  assert.equal(data.status, 'candidate')
+  assert.deepEqual(data.variables.map(v => v.name), ['DATABASE_URL'])
+  assert.equal(data.engines[0].level, 'example')
+})
+
+test('Prisma schema, custom variable and excluded migration are visible even without a supported runtime', t => {
+  const root = project(t, {
+    'prisma/schema.prisma': 'datasource db { provider = "postgresql"\n url = env("BILLING_LINK") }',
+    'prisma/migrations/001/migration.sql': 'privateCanary'
+  })
+  const r = run(root, 'preview', '--json')
+  assert.equal(r.status, 1)
+  const { error, data } = JSON.parse(r.stderr)
+  assert.match(error, /entry point/)
+  assert.equal(data.status, 'explicit')
+  assert.equal(data.engines[0].name, 'PostgreSQL')
+  assert.deepEqual(data.tools, ['Prisma'])
+  assert.equal(data.variables[0].name, 'BILLING_LINK')
+  assert.equal(data.initialization[0].file, 'prisma/migrations/001/migration.sql')
+  assert.doesNotMatch(r.stderr, /Canary/)
+})
+
+test('ignore UI labels, route rewrites and optional probes when finding app storage', t => {
+  const root = project(t, {
+    'index.html': '', 'seed.js': 'const id = "upload-settings-backup"',
+    'config.js': 'const redirect = { destination: "/path" }; const url = process.env.PUBLIC_URL'
+  })
+  assert.equal(preview(root).data.status, 'none')
+  writeFileSync(join(root, 'probes.js'), "const mysql = require('mysql2'); const pg = require('pg'); mysql.createConnection({})")
+  writeFileSync(join(root, 'store.js'), "const db = new DatabaseSync('data/app.sqlite')")
+  const { data } = preview(root)
+  assert.equal(data.status, 'explicit')
+  assert.equal(data.engines[0].name, 'SQLite')
+  assert.deepEqual(data.storage.map(s => s.path), ['data/app.sqlite'])
+})
+
+test('Knex, Drizzle, TypeORM and Sequelize signal choices without executing configuration', t => {
+  for (const [file, code, tool, engine] of [
+    ['knexfile.js', "client: 'mysql2'", 'Knex', 'MySQL'],
+    ['drizzle.config.ts', "dialect: 'postgresql'", 'Drizzle', 'PostgreSQL'],
+    ['src/db.ts', "import {DataSource} from 'typeorm'; new DataSource({type:'mysql'})", 'TypeORM', 'MySQL'],
+    ['db.js', "const Sequelize = require('sequelize'); const options = {dialect:'sqlite'}", 'Sequelize', 'SQLite']
+  ]) {
+    const { data } = preview(project(t, { 'index.html': '', [file]: "throw Error('must never run')\n" + code }))
+    assert.equal(data.status, 'explicit')
+    assert.deepEqual(data.tools, [tool])
+    assert.equal(data.engines[0].name, engine)
+  }
+})
+
+test('blocked inline database credentials never enter diagnostics', t => {
+  for (const value of ["url: 'mysql://user:dbCanary@hidden.invalid/x'", "password: 'tiny'", "url: 'postgres://hidden.invalid/db'"]) {
+    const root = project(t, { 'index.html': '', 'db.js': "const c = { dialect: 'mysql', " + value + " }" })
+    const r = run(root, 'preview', '--json')
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /已阻止上传/)
+    assert.doesNotMatch(r.stderr + r.stdout, /dbCanary|tiny|hidden|:\/\//)
+    assert.equal(JSON.parse(r.stderr).data.engines[0].name, 'MySQL')
+  }
+})

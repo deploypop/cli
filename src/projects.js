@@ -3,6 +3,7 @@ import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathS
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Notice, keyring, request, runAuth, safe, terminal } from './auth.js'
+import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
 export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|node] [--local | --api https://HOST]
@@ -145,13 +146,19 @@ export async function project(args, io) {
       print('本机绑定已解除。')
     })
   }
-  const snap = cmd === 'deploy' ? snapshot(root, runtime) : null
-  if (snap) {
+  let snap
+  if (cmd === 'deploy') {
+    try { snap = snapshot(root, runtime) }
+    catch (err) {
+      if (err.data) for (const line of dataSummary(err.data)) print(line)
+      throw err
+    }
     print('项目 ' + JSON.stringify(root) + ' · ' + snap.runtime)
     for (const file of snap.files) print('  + ' + JSON.stringify(file))
     for (const skip of snap.omitted) print('  - ' + JSON.stringify(skip.path) + ' · ' + skip.reason)
     print(snap.files.length + ' 个文件，' + snap.bytes + ' 字节，ZIP ' + snap.zip.length + ' 字节。')
     for (const warning of snap.warnings) print(warning)
+    for (const line of dataSummary(snap.data)) print(line)
     print('请检查清单，自动扫描可能遗漏写在源码中的凭据。')
   }
   const { origin, token, me } = await runAuth(login, io)
@@ -242,9 +249,13 @@ export async function project(args, io) {
       if (!['queued', 'uploading', 'built'].includes(a.active_status)) throw new Notice('已有构建正在执行，请稍后重试。')
       print('当前有未完成的发布 ' + a.active_release_id + (resumed ? '，将核对上次请求。' : '，新提交会替换尚未领取的任务。'))
     }
-    if (!yes(await ask('确认上传以上文件？[y/N] '))) return print('已取消，未上传。')
+    const question = snap.data.status === 'ambiguous'
+      ? '数据库类型有歧义，平台不会自动选择。确认按清单上传并继续发布？[y/N] '
+      : '确认上传以上文件？[y/N] '
+    if (!yes(await ask(question))) return print('已取消，未上传。')
     const check = snapshot(root, runtime)
-    if (check.digest !== snap.digest || check.runtime !== snap.runtime) throw new Notice('确认期间项目文件发生变化，请重新预览。')
+    if (check.digest !== snap.digest || check.runtime !== snap.runtime || JSON.stringify(check.data) !== JSON.stringify(snap.data))
+      throw new Notice('确认期间项目文件发生变化，请重新预览。')
     if (!a) {
       state.createKey ??= randomUUID()
       state.name = name

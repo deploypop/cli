@@ -1,21 +1,26 @@
 import { openSync, closeSync, fstatSync, readSync, lstatSync, readdirSync, realpathSync, constants } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
+import { dataInspector, localData } from './data.js'
 import ignore from 'ignore'
 import { zipSync } from 'fflate'
 
 export class PreviewError extends Error {}
 
 const generated = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'vendor', '__pycache__', 'target'])
-const database = /\.(?:db|db3|sqlite[23]?)(?:-wal|-shm|-journal)?$/i
 const excluded = /(?:^id_(?:rsa|ed25519|ecdsa|dsa)|credentials?|secrets?\.(?:json|ya?ml|txt|toml|ini)|^service[-_]?account|^(?:auth\.json|kubeconfig|netrc|passwords?\.txt|keystore|token\.json)$|(?:^|\.)env(?:\.|$)|\.(?:pem|crt|key|ppk|der|p8|pfx|p12|kdbx|jks|sql|dump|bak|log|zip|tar|gz|tgz|7z|rar)$)/i
 const risks = [
   ['私钥', /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/],
   ['访问令牌', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|xox[baprs]-[\w-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AKID[A-Za-z0-9]{30,}|[a-f0-9-]{36}\.[a-f0-9]{64})\b/],
-  ['连接凭据', /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s/:@]+:[^\s/@]+@/i],
+  ['连接凭据', /\b(?:https?|postgres(?:ql)?|mysql2?|mariadb|mongodb|redis)(?:\+[\w-]+)?:\/\/[^\s/:@]+:[^\s/@]+@/i],
   ['硬编码凭据', /(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|secret[_-]?key|\bsecret|\btoken)["']?\s*[:=]\s*["'][^"'$\s]{8,}["']/i],
   ['明文令牌', /(?:^|\n)[ \t]*(?:export[ \t]+)?[\w-]*(?:token|password|secret|api[_-]?key)\s*=\s*["']?[A-Za-z0-9+_./=-]{8,}/i],
   ['授权头', /\bBearer\s+[A-Za-z0-9._~-]{24,}/i]
+]
+const sourceRisks = [
+  ...risks,
+  ['数据库连接信息', /\b(?:postgres(?:ql)?|mysql2?|mariadb|mongodb|redis)(?:\+[\w-]+)?:\/\/[^\s/"'`$<>]+/i],
+  ['数据库口令', /(?:^|[\s{,])["']?(?:password|passwd|(?:DB|DATABASE|MYSQL|POSTGRES|PG)_?(?:PASS|PASSWORD))["']?\s*[:=]\s*["'`][^"'`$\r\n]+["'`]/i],
 ]
 const maxBytes = 150 * 1024 * 1024
 const sha = data => createHash('sha256').update(data).digest('hex')
@@ -71,9 +76,10 @@ function read(path, limit) {
 function collect(dir, selected, pack) {
   const root = realpathSync(dir)
   if (!lstatSync(root).isDirectory()) throw new PreviewError('Choose a directory.')
-  const files = [], omitted = [], warnings = new Set(), names = new Set()
+  const omitted = [], warnings = new Set(), names = new Set()
+  const inspector = dataInspector()
   const entries = Object.create(null)
-  let bytes = 0, visited = 0, manifest
+  let bytes = 0, inspected = 0, visited = 0
   function walk(prefix, depth, rules) {
     if (depth > 32) throw new PreviewError('Folder nesting exceeds the preview limit.')
     const current = resolve(root, prefix)
@@ -83,7 +89,7 @@ function collect(dir, selected, pack) {
     for (const name of ['.gitignore', '.deploypopignore']) {
       if (items.some(i => i.name === name)) {
         const text = read(join(current, name), 1024 * 1024).toString('utf8')
-        active.push({ prefix, match: ignore({ ignorecase: false }).add(text) })
+        active.push({ prefix, privacy: name === '.deploypopignore', match: ignore({ ignorecase: false }).add(text) })
       }
     }
     for (const item of items) {
@@ -92,27 +98,58 @@ function collect(dir, selected, pack) {
       const path = prefix + name
       const lower = name.toLowerCase()
       const isDir = item.isDirectory()
-      const localData = database.test(name) || /^(?:uploads|storage)$/i.test(name)
-      if (localData) warnings.add('Possible local data. Decide how to persist it before deployment.')
+      const sensitive = localData(name)
+      const ignored = rule => rule.match.ignores(path.slice(rule.prefix.length) + (isDir ? '/' : ''))
+      if (item.isFile() && /^\.env(?:\.|$)/i.test(name) && !active.some(r => r.privacy && ignored(r))) {
+        const target = join(current, name)
+        const st = lstatSync(target)
+        if (st.nlink === 1 && st.size <= 65536) inspector.inspect(path, read(target, 65536))
+      }
+      if (sensitive && (item.isFile() || isDir)) inspector.entry(path, isDir)
+      if (sensitive) warnings.add('Possible local data. Decide how to persist it before deployment.')
       if (item.isSymbolicLink() && /^(?:package\.json|index\.html|Dockerfile)$/i.test(name))
         throw new PreviewError('Project entry points must be regular files.')
       let reason
       if (item.isSymbolicLink() || (!isDir && !item.isFile())) reason = '链接或特殊文件'
       else if (name.startsWith('.') && !['.well-known', '.nvmrc', '.node-version'].includes(name)) reason = '隐藏文件'
       else if (generated.has(lower) && isDir) reason = '依赖或生成目录'
-      else if (localData || excluded.test(name)) reason = '敏感文件或本地数据'
+      else if (sensitive || excluded.test(name)) reason = '敏感文件或本地数据'
       else if (/[\x00-\x1f\x7f\\:\uFFFD]/.test(name) || name === '__proto__') reason = '不安全路径'
-      else if (active.some(r => r.match.ignores(path.slice(r.prefix.length) + (isDir ? '/' : '')))) reason = '忽略规则'
+      else if (active.some(ignored)) reason = '忽略规则'
+      if (item.isFile() && !sensitive && (!reason || (/\.sql$/i.test(name) && !active.some(ignored)))) inspector.entry(path, false)
       if (reason) { omitted.push({ path, reason }); continue }
       if (isDir) { walk(path + '/', depth + 1, active); continue }
-      if (prefix && name === 'package.json' && !selected) throw new PreviewError('Nested package.json found. 请选择应用子目录或明确 --runtime。')
       const key = path.normalize('NFC').toLowerCase()
       if (names.has(key)) throw new PreviewError('文件名归一化后冲突：' + JSON.stringify(path))
       names.add(key)
       if (names.size > 10000) throw new PreviewError('项目超过 10000 个文件，请排除生成文件。')
-      const data = read(join(root, path), Math.min(maxBytes - bytes, path === 'package.json' ? 1048576 : maxBytes))
+      const data = read(join(root, path), Math.min(maxBytes - inspected, path === 'package.json' ? 1048576 : maxBytes))
+      inspected += data.length
+      if (data.subarray(0, 16).toString('latin1') === 'SQLite format 3\0') {
+        omitted.push({ path, reason: 'SQLite 文件' })
+        inspector.sqlite(path)
+        continue
+      }
+      inspector.inspect(path, data)
+      bytes += data.length
+      entries[path] = data
+    }
+  }
+  walk('', 0, [])
+  const analysis = inspector.result()
+  let runtime, files
+  try {
+    for (const path of Object.keys(entries)) {
+      if (inspector.protects(path)) {
+        bytes -= entries[path].length
+        delete entries[path]
+        omitted.push({ path, reason: '可能的持久化数据' })
+        continue
+      }
+      const data = entries[path]
       const text = data.toString('latin1')
-      for (const [type, pattern] of risks) {
+      const reference = /(?:\.(?:md|rst)|(?:^|\/)package-lock\.json)$/i.test(path)
+      for (const [type, pattern] of reference ? risks : sourceRisks) {
         const at = text.search(pattern)
         if (at >= 0) {
           let line = 1
@@ -121,21 +158,21 @@ function collect(dir, selected, pack) {
           throw new PreviewError('检测到' + type + '，已阻止上传：' + JSON.stringify(path) + ':' + line + '。请移除凭据或排除此文件。')
         }
       }
-      if (path === 'package.json') manifest = data
-      bytes += data.length
-      files.push(path)
-      if (pack) entries[path] = data
     }
+    files = Object.keys(entries).sort()
+    if (!selected && files.some(path => path.endsWith('/package.json'))) throw new PreviewError('Nested package.json found. 请选择应用子目录或明确 --runtime。')
+    runtime = classify(files, entries['package.json'], selected)
+  } catch (err) {
+    if (err instanceof PreviewError && (analysis.status !== 'none' || analysis.storage.length || analysis.variables.length || analysis.incomplete)) err.data = analysis
+    throw err
   }
-  walk('', 0, [])
-  files.sort()
-  const runtime = classify(files, manifest, selected)
-  const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings] }
+  const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings], data: analysis }
   if (!pack) return report
   const sorted = Object.create(null)
   for (const path of files) sorted[path] = entries[path]
   const zip = Buffer.from(zipSync(sorted, { level: 6, mtime: new Date(2000, 0, 1) }))
-  if (zip.length > 25 * 1024 * 1024) throw new PreviewError('ZIP 超过 25 MiB，请用 .deploypopignore 排除非必要文件。')
+  if (zip.length > 25 * 1024 * 1024)
+    throw Object.assign(new PreviewError('ZIP 超过 25 MiB，请用 .deploypopignore 排除非必要文件。'), { data: analysis })
   return { ...report, zip, digest: sha(zip) }
 }
 
