@@ -78,11 +78,11 @@ export async function request(origin, method, path, data, token, key) {
       503: '上传服务暂不可用，请稍后重试。'
     })[response.status]) || {
       400: '请检查邮箱和输入格式。',
-      401: origin === managed && path === 'auth/challenges' ? '当前仅限获邀内测账号，请核对邮箱。' : '会话无效或已过期，请重新登录。',
+      401: path === 'auth/challenges' ? '该邮箱暂时无法登录。请核对获邀邮箱的原始拼写，或联系邀请人开通内测。' : '会话无效或已过期，请重新登录。',
       403: '撤销其他设备需要最近 5 分钟内登录。请先退出当前设备，再重新登录。',
       404: '未找到这台设备。',
       429: '请求过于频繁，请稍后再试。',
-      503: '登录服务暂不可用，请稍后再试。'
+      503: path.startsWith('auth/challenges') ? '验证码投递暂未确认，请稍后再试。' : '登录服务暂不可用，请稍后再试。'
     }[response.status] || '请求失败，请稍后重试。'
     throw Object.assign(new Notice(message), { status: response.status, retryable: interrupted || response.status >= 500 })
   }
@@ -101,13 +101,14 @@ function show(me, print) {
 
 async function signIn(origin, ask, send, print) {
   print('登录 ' + origin + (origin === managed ? '。目前仅限获邀内测账号。' : '。首次验证后会自动创建个人账号和工作区。'))
-  const email = await ask('邮箱：')
+  const email = (await ask('邮箱：')).trim()
   const secret = randomBytes(32)
   const proof = secret.toString('hex')
   const request_hash = createHash('sha256').update(secret).digest('hex')
   const { challenge_id } = await send(origin, 'POST', 'auth/challenges', { email, request_hash })
   if (!idPattern.test(challenge_id)) throw new Notice('登录响应格式有误。')
-  print('验证码 5 分钟内有效。60 秒后可输入 r 重发。')
+  print('请查看邮箱和垃圾邮件。验证码 5 分钟内有效，60 秒后可输入 r 重发。')
+  print('请只在发起登录的终端输入验证码，不要转发。')
   let remaining = 5
   while (remaining > 0) {
     const code = await ask('8 位验证码（输入隐藏）：', true)
@@ -159,6 +160,7 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
     throw new Notice(help)
 
   const saved = credentials(vault)
+  let previousOrigin
   if (saved) {
     const { origin, token } = saved
     try {
@@ -182,6 +184,7 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
         if (cmd === 'logout' && !err.status) throw new Notice('退出未确认，请联网后重试。')
         throw err
       }
+      previousOrigin = origin
       vault.deletePassword()
       if (cmd === 'logout' && !target) { print('会话已失效，本机凭据已清除。'); return }
       if (!login) throw err
@@ -191,7 +194,7 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
     if (cmd === 'logout' && !target) return print('本机已退出。')
     throw new Notice('请先执行 deploypop login。')
   }
-  const origin = endpoint(flag === '--local' ? local : value ?? managed)
+  const origin = endpoint(flag === '--local' ? local : value ?? previousOrigin ?? managed)
   const result = await signIn(origin, ask, send, print)
   try {
     vault.setPassword(JSON.stringify({ origin, token: result.token }))
@@ -204,9 +207,15 @@ export async function runAuth(args, { vault, ask, print, send = request }) {
   return { origin, token: result.token, me: result }
 }
 
+export function credentialSlot(profile) {
+  if (!profile) return 'current'
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile)) throw new Notice('DEPLOYPOP_PROFILE 请使用小写字母、数字、下划线或短横线，最长 32 位。')
+  return 'profile-' + profile
+}
+
 export async function keyring() {
   const { Entry } = await import('@napi-rs/keyring')
-  return new Entry('deploypop.cli', 'current', { linux: { store: 'secret-service' } })
+  return new Entry('deploypop.cli', credentialSlot(process.env.DEPLOYPOP_PROFILE), { linux: { store: 'secret-service' } })
 }
 
 export async function authCommand(args) {

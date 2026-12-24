@@ -555,3 +555,48 @@ test('managed deploy warns before confirmation and does not create an app on can
   await project(['deploy', root], io)
   assert.ok(lines.at(-1).includes('未上传'))
 })
+
+test('one deploy handles invitation, sign-in, public verification and session reuse', async t => {
+  const { root, io, me, token } = fixture(t)
+  let entry, emails = 0, uploads = 0, checks = 0
+  const prompts = [], output = []
+  const app = randomUUID(), challenge = randomUUID()
+  const url = 'https://' + app + '.apps.deploypop.com'
+  let release
+  io.vault = { getPassword: () => entry, setPassword: value => { entry = value } }
+  io.print = line => output.push(line)
+  io.ask = async (question, hidden) => {
+    prompts.push(question)
+    if (question.startsWith('邮箱')) return me.email
+    if (question.includes('验证码')) { assert.equal(hidden, true); return '00112233' }
+    return 'y'
+  }
+  io.send = async (origin, method, path, body, bearer) => {
+    assert.equal(origin, 'https://api.deploypop.com')
+    if (path === 'auth/challenges') { emails++; return { challenge_id: challenge } }
+    if (path === 'auth/sessions') return { ...me, token }
+    assert.equal(bearer, token)
+    if (path === 'me') return me
+    if (path.startsWith('apps') && !path.endsWith('/releases')) return { app_id: app, name: 'demo' }
+    if (path.endsWith('/releases')) {
+      release = { app_id: app, release_id: randomUUID(), publisher_enabled: true,
+        source_sha256: body.source_sha256, status: 'waiting_upload' }
+      return release
+    }
+    assert.equal(method, 'PUT')
+    uploads++
+    return { ...release, verified_release_id: release.release_id, image_digest: 'image', url,
+      verified_ordinal: uploads, ordinal: uploads, status: 'verified' }
+  }
+  io.getPublic = async address => {
+    checks++
+    assert.equal(address, url)
+    return new Response(null, { headers: { 'X-Deploypop-Release': release.release_id, 'X-Deploypop-Image': 'image' } })
+  }
+  await project(['deploy', root], io)
+  await project(['deploy', root], io)
+  assert.deepEqual([emails, uploads, checks], [1, 2, 2])
+  assert.equal(prompts.length, 4)
+  assert.equal(output.filter(line => line === '可分享 ' + url).length, 2)
+  assert.ok(!output.join('').includes('00112233'))
+})

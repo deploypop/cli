@@ -110,3 +110,27 @@ test('fresh managed login does not ask for an endpoint', async () => {
   }
   await run('login')
 })
+
+test('re-authentication stays on the previously selected private service', async () => {
+  const { run, inputs, io, vault } = fixture()
+  await run('login', '--local')
+  const original = io.send
+  let first = true
+  io.send = async (...args) => {
+    if (first) {
+      first = false
+      throw Object.assign(Error('expired'), { status: 401 })
+    }
+    return original(...args)
+  }
+  inputs.push(identity.email, code)
+  await run('login')
+  assert.equal(JSON.parse(vault.getPassword()).origin, 'http://127.0.0.1:8080')
+})
+
+test('managed and operator profiles use separate credential entries', async () => {
+  const { credentialSlot } = await import('../src/auth.js')
+  assert.equal(credentialSlot(), 'current')
+  assert.equal(credentialSlot('pilot'), 'profile-pilot')
+  for (const invalid of ['../other', 'user@example.test', 'x'.repeat(33)]) assert.throws(() => credentialSlot(invalid))
+})
