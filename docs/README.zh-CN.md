@@ -7,7 +7,15 @@
 
 用 **DeployPop** 把电脑上的网页发到网上，别人点开网址就能看。无需配置服务器或域名。
 
-**本机测试版** · 装好[配套技能](agent.zh-CN.md)后，可以让 Codex 或 Claude Code 帮你发布网页。在电脑浏览器核对文件并确认公开。npm 上的 0.1.1 仍使用终端。
+## 用 Codex 或 Claude Code 发布
+
+安装[发布技能](agent.zh-CN.md)需要 Node.js 20 或以上和 npm。
+
+```sh
+npx -y skills add deploypop/skills -g -a codex claude-code -y
+```
+
+在作品目录开启新对话，说「用 DeployPop 帮我检查网页，等我在浏览器确认公开后发布」。首次使用自动下载配套 CLI。只检查无需邀请。发布需受邀邮箱、本机浏览器和系统凭据库，验证码只在本机授权页填写。
 
 ## 第一次发布
 
@@ -50,6 +58,10 @@ npx deploypop deploy
 看到 **「可分享」** 后，复制旁边的网址，用手机打开，看看网页是否显示正常。
 
 ## 功能更新
+
+### 在浏览器确认 AI 发起的发布 · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
+
+核对文件和目标后再上传，确认公网版本后才向 AI 返回分享网址。仍可使用原有终端流程。
 
 ### 发布前能看到用了多少名额 · [v0.1.1](https://github.com/deploypop/cli/releases/tag/v0.1.1)
 

@@ -7,7 +7,15 @@
 
 **DeployPop** publishes a page from your computer so anyone can open it in a browser. You don’t need to set up a server or a domain.
 
-**Local preview build** · With the bundled DeployPop skill installed, ask Codex or Claude Code to publish this page. Review files and approve public access in your desktop browser. The published 0.1.1 CLI still uses the terminal.
+## Publish with Codex or Claude Code
+
+Install the [DeployPop skill](https://github.com/deploypop/skills) with Node.js 20+ and npm.
+
+```sh
+npx -y skills add deploypop/skills -g -a codex claude-code -y
+```
+
+Open your page in a new session and ask “Use DeployPop to check my files, then let me approve public access in my browser.” The first run downloads the matching CLI from npm. File checks need no invitation. Publishing requires an invited email, a desktop browser and the system credential store. Only enter your email code in the local approval page.
 
 ## Quickstart
 
@@ -51,6 +59,10 @@ On your first run, enter your invited email and the code from your inbox in the 
 When you see **可分享** (ready to share), copy the link next to it and open it on your phone to check the page.
 
 ## What's new
+
+### Browser approval for AI publishing · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
+
+Review the files and target before uploading. The assistant gets the share link after the CLI verifies the public release. The terminal workflow remains available.
 
 ### Check how many more sites you can publish · [v0.1.1](https://github.com/deploypop/cli/releases/tag/v0.1.1)
 
