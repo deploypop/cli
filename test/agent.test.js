@@ -25,6 +25,7 @@ function setup(t, login = false) {
   const calls = []
   let browserTask, handler
   const io = {
+    auditSite: async () => ({ status: 'pass', issues: [], views: [{ width: 1440 }, { width: 390 }] }),
     timeout: 2000, dir: join(base, 'bindings'), wait: async () => {},
     vault: { getPassword: () => saved, setPassword: x => { saved = x } },
     open(url) {
@@ -99,7 +100,7 @@ test('new project: browser sign-in, no publication before explicit approval, ver
     assert.equal((await post(answer)).status, 409)
   })
   assert.deepEqual(kinds, ['email','code','publish'])
-  assert.deepEqual(result, { status: 'verified', version: 1, url: 'https://' + app_id + '.apps.deploypop.com' })
+  assert.deepEqual(result, { status: 'verified', audit: { status: 'pass', issues: [], views: [{ width: 1440 }, { width: 390 }] }, version: 1, url: 'https://' + app_id + '.apps.deploypop.com' })
 })
 
 for (const mode of ['cancel', 'change', 'expire', 'wrong version']) {
@@ -159,3 +160,22 @@ test('invitation rejection is reported without exposing email', async t => {
   assert.equal(result.httpStatus, 401)
   assert.equal(result.status, 'failed')
 })
+
+for (const status of ['issues','incomplete','changed']) {
+  test('agent never reports a clean share after a browser result of ' + status, async t => {
+    const { run, io } = setup(t)
+    io.auditSite = async () => ({status,views:[],issues:[{code:'blank',width:390}]})
+    const result = await run(async ({ id }, post) => { await post({ id, value:'publish' }) })
+    if(status==='changed'){
+      assert.equal(result.status,'failed')
+      assert.equal(result.url,undefined)
+    }else{
+      assert.equal(result.status,'needs_review')
+      assert.equal(result.url,undefined)
+      assert.equal(result.version,undefined)
+      assert.match(result.message,/status/)
+      assert.match(result.repair,/390px/)
+      assert.equal(result.audit.status,status)
+    }
+  })
+}

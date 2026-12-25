@@ -1,6 +1,6 @@
 {
   "name": "deploypop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Deploy a web project from its directory and verify the HTTPS share link with DeployPop. Hosted access is invite-only.",
   "repository": {
     "type": "git",
@@ -17,7 +17,8 @@
     "src/migration.js",
     "src/preview.js",
     "src/projects.js",
-    "src/share.js"
+    "src/share.js",
+    "src/health"
   ],
   "publishConfig": {
     "access": "public",
@@ -36,6 +37,7 @@
   "dependencies": {
     "@napi-rs/keyring": "2.1.3",
     "fflate": "0.8.4",
-    "ignore": "7.0.18"
+    "ignore": "7.0.18",
+    "playwright-core": "1.66.1"
   }
 }

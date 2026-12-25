@@ -56,6 +56,7 @@ try {
         }
         assert.fail(method + ' ' + path)
       },
+      auditSite: async () => ({status:'pass',views:[{width:1440,status:'pass'},{width:390,status:'pass'}],issues:[]}),
       getPublic: async () => new Response('', { headers: { 'x-deploypop-release': release_id, 'x-deploypop-image': 'image' } })
     }
     for (const first of [true, false]) {

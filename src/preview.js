@@ -1,3 +1,4 @@
+import { scanSite, issueText, repairText } from './health/diagnostics.mjs'
 import { openSync, closeSync, fstatSync, readSync, lstatSync, readdirSync, realpathSync, constants } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -207,7 +208,10 @@ function collect(dir, selected, pack) {
     const engine = databasePlan(analysis, files)
     if (engine) analysis.database_engine = engine
   }
+  const diagnostics = scanSite(files.map(path => ({ path, data: entries[path] })), runtime)
+  for (const issue of diagnostics) warnings.add(issueText(issue))
   const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings], data: analysis }
+  if (diagnostics.length) Object.assign(report, { diagnostics, repair: repairText(diagnostics) })
   if (!pack) return report
   const sorted = Object.create(null)
   for (const path of files) sorted[path] = entries[path]

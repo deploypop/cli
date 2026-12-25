@@ -60,6 +60,12 @@ When you see **可分享** (ready to share), copy the link next to it and open i
 
 ## What's new
 
+### Check your page before sharing · [v0.3.0](https://github.com/deploypop/cli/releases/tag/v0.3.0)
+
+Preview flags missing assets, capitalization mismatches and local addresses. After a hosted deployment, the CLI opens the public homepage in a fresh local Chrome session at desktop and mobile widths. It checks the release, rendering, loading errors and overflow. Install Google Chrome separately for these checks.
+
+Run `npx deploypop@0.3.0 status` in the same directory to check again without uploading. If a check is incomplete, review the page before sharing. Check external integrations and interactive tasks yourself.
+
 ### Browser approval for AI publishing · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
 
 Review the files and target before uploading. The assistant gets the share link after the CLI verifies the public release. The terminal workflow remains available.

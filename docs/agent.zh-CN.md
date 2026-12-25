@@ -19,8 +19,10 @@ npx -y skills add deploypop/skills -g -a codex claude-code -y
 
 ## 接口与排错
 
-- `deploypop agent [目录] [--runtime static|vite|node]` 在本机打开授权页，向标准输出写一个 JSON 结果。只有 verified 包含 url 和 version。其余状态为 cancelled、expired、preview_failed、unverified 或 failed，退出码为 1，可能附带 message、code 或 httpStatus。
+- `deploypop agent [目录] [--runtime static|vite|node]` 在本机打开授权页，向标准输出写一个 JSON 结果。只有 verified 包含 url 和 version。CLI 0.3.0 会在公网版本核对后用 Chrome 自动检查桌面和手机首屏。页面异常或浏览器检查不完整时返回 needs_review、audit、message 和 repair，不向助手输出链接。请运行 status 重新核对，避免重复发布。其余状态为 cancelled、expired、preview_failed、unverified 或 failed，退出码为 1，可能附带 message、code 或 httpStatus。
 - 本机授权页只服务当前操作。刷新页面丢失授权时，等待超时或结束未提交的命令。若已经确认上传，先用同版本的 `deploypop status` 核对本次发布，避免重复提交。
 - 启动器返回 setup_failed 时请检查 Node.js、npm、网络和缓存目录权限。
 - 仅对接托管服务。已有私有服务会话、需首次迁移本机数据或附件、无桌面浏览器时，使用原有交互终端流程。没有无人确认发布选项。技能不支持远程代填验证码。
 - 检查脚本可运行 `npm test`。有本地 Chrome 和可解析的 Playwright 时可运行 `node checks/agent-browser.mjs`。浏览器检查模拟邮件、API 和公网回执，不接触真实账号。
+
+独立安装的 Skill 使用其自身的锁定版本。要在终端体验本版的浏览器检查，请使用 `npx deploypop@0.3.0 status` 在已绑定的托管项目中复查。

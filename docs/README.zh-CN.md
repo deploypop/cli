@@ -59,6 +59,12 @@ npx deploypop deploy
 
 ## 功能更新
 
+### 分享前自动检查首页 · [v0.3.0](https://github.com/deploypop/cli/releases/tag/v0.3.0)
+
+预检会提示资源缺失、大小写不一致和本机地址。托管发布完成后，CLI 使用本机安装的 Google Chrome 以未登录状态检查桌面和手机首页，核对版本、首屏、加载错误及布局。CLI 不会自动安装 Chrome。
+
+在原目录运行 `npx deploypop@0.3.0 status` 可以重新检查，不会重复上传。浏览器未安装、检查超时或遇到站外依赖时，请先人工复核。按钮、表单和业务操作仍需单独测试。
+
 ### 在浏览器确认 AI 发起的发布 · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
 
 核对文件和目标后再上传，确认公网版本后才向 AI 返回分享网址。仍可使用原有终端流程。

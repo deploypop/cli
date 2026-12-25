@@ -588,6 +588,7 @@ test('one deploy handles invitation, sign-in, public verification and session re
     return { ...release, verified_release_id: release.release_id, image_digest: 'image', url,
       verified_ordinal: uploads, ordinal: uploads, status: 'verified' }
   }
+  io.auditSite = async () => ({ status: "pass", issues: [], views: [{width:1440},{width:390}] })
   io.getPublic = async address => {
     checks++
     assert.equal(address, url)
@@ -595,7 +596,7 @@ test('one deploy handles invitation, sign-in, public verification and session re
   }
   await project(['deploy', root], io)
   await project(['deploy', root], io)
-  assert.deepEqual([emails, uploads, checks], [1, 2, 2])
+  assert.deepEqual([emails, uploads, checks], [1, 2, 4])
   assert.equal(prompts.length, 4)
   assert.equal(output.filter(line => line === '可分享 ' + url).length, 2)
   assert.ok(!output.join('').includes('00112233'))

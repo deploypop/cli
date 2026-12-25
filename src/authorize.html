@@ -63,7 +63,11 @@ function display(state){
   if (kind === 'done') {
     const ok = result.status === 'verified'
     title.textContent = ok ? '你的网页已上线' : result.status === 'cancelled' ? '已取消发布' : '未确认上线'
-    info.textContent = ok ? '已核对本次发布版本。任何人都能打开这个网址。' : result.message
+    info.textContent = ok ? '版本及桌面、手机首页检查通过。请另外确认按钮和业务流程。' : result.message
+    if (result.status === 'needs_review') {
+      title.textContent = '网页已上线，请先检查'
+      info.textContent = result.message + '\n' + result.repair
+    }
     if (ok) {
       const link = el('a')
       link.href = link.textContent = result.url

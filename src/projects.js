@@ -1,3 +1,5 @@
+import { auditSite, incomplete } from './health/browser.mjs'
+import { repairText } from './health/diagnostics.mjs'
 import { migration } from './migration.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, writeFileSync, readFileSync, renameSync, realpathSync, statSync, closeSync, unlinkSync } from 'node:fs'
@@ -188,8 +190,21 @@ export async function project(args, io) {
         throw new Notice('当前版本已变化，请用 deploypop status 复查。')
       print('正在从本机核对公网 HTTPS 和发布版本…')
       const url = await verifyShare(live, io.getPublic, io.wait)
-      print((current ? '可分享 ' : '上次成功版本 v' + live.ordinal + ' · ') + url)
-      if (current) io.verified?.({ url, version: live.ordinal })
+      if (!current) return print('上次成功版本 v' + live.ordinal + ' · ' + url)
+      print('正在以未登录访客身份检查桌面和手机首页…')
+      const audit = await (io.auditSite ?? auditSite)(live).catch(() => incomplete())
+      if (audit.status === 'changed') throw new Notice('检查期间版本已变化，请用 deploypop status 重新核对。')
+      await verifyShare(live, io.getPublic, io.wait)
+      if (audit.status === 'pass') {
+        print('桌面和手机首页检查通过。按钮和业务流程请另行验证。')
+        print('可分享 ' + url)
+      } else {
+        print('已上线，' + (audit.status === 'issues' ? '发现页面异常' : '浏览器检查未完成') + '。请先复核，运行 deploypop status 可重新检查。')
+        print(repairText(audit.issues))
+        print('检查地址 ' + url)
+      }
+      io.verified?.({ url, version: live.ordinal, audit,
+        ...(audit.status === 'pass' ? {} : { repair: repairText(audit.issues) }) })
     } catch (err) {
       if (current) throw err
       print('先前版本的公网地址暂未核对通过。')

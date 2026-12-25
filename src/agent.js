@@ -122,7 +122,12 @@ export async function runAgent(args, io = {}) {
         return ui.ask(kind, question, lines, review)
       }
     })
-    result = verified ? { status: 'verified', ...verified } : { status: 'unverified', message: '请查询发布状态，暂时不要分享。' }
+    if (!verified) result = { status: 'unverified', message: '请查询发布状态，暂时不要分享。' }
+    else if (verified.audit.status === 'pass') result = { status: 'verified', ...verified }
+    else result = {
+      status: 'needs_review', audit: verified.audit, repair: verified.repair,
+      message: '网页已上线，首页检查未通过或未完成。请查看诊断，使用 deploypop status 复查，无需重复发布。'
+    }
   } catch (err) {
     const status = err === cancelled ? 'cancelled' : err === timeout ? 'expired' :
       err instanceof PreviewError ? 'preview_failed' : 'failed'
