@@ -1,0 +1,161 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { unzipSync } from 'fflate'
+import { managed } from '../src/auth.js'
+import { runAgent } from '../src/agent.js'
+
+function setup(t, login = false) {
+  const base = mkdtempSync(join(tmpdir(), 'dp-agent-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const root = join(base, 'new site')
+  mkdirSync(root)
+  const put = (path, text) => writeFileSync(join(root, path), text)
+  put('index.html', '<h1>Hi</h1>')
+  put('.env', 'DUMMY=1')
+  const token = randomUUID() + '.' + 'a'.repeat(64)
+  const me = { user_id: randomUUID(), workspace_id: randomUUID(), email: 'reader@example.invalid' }
+  const app_id = randomUUID(), release_id = randomUUID()
+  let saved = login ? undefined : JSON.stringify({ origin: managed, token })
+  const release = { app_id, release_id, publisher_enabled: true, ordinal: 1, status: 'waiting_upload' }
+  const calls = []
+  let browserTask, handler
+  const io = {
+    timeout: 2000, dir: join(base, 'bindings'), wait: async () => {},
+    vault: { getPassword: () => saved, setPassword: x => { saved = x } },
+    open(url) {
+      const { origin, hash } = new URL(url)
+      const post = (body, headers) => fetch(origin + '/step', {
+        method: 'POST', headers: { origin, 'x-deploypop': hash.slice(1), 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body)
+      })
+      browserTask = (async () => {
+        for (let n = 0; n < 300; n++) {
+          const state = await (await post({})).json()
+          if (state.kind === 'done') return state.result
+          if (state.kind !== 'busy') await handler(state, post)
+          await delay(10)
+        }
+        throw Error('browser timed out')
+      })()
+      browserTask.catch(() => {})
+    },
+    async send(origin, method, path, data, auth) {
+      assert.equal(origin, managed)
+      calls.push(path)
+      if (path === 'auth/challenges') return { challenge_id: randomUUID() }
+      if (path === 'auth/sessions') {
+        assert.equal(data.code, '87654321')
+        return { ...me, token }
+      }
+      assert.equal(auth, token)
+      if (path === 'me') return me
+      if (path === 'apps') return { app_id }
+      if (path === 'apps/' + app_id + '/releases') return { ...release, source_sha256: data.source_sha256 }
+      if (path === 'releases/' + release_id + '/source') {
+        assert.equal(method, 'PUT')
+        assert.ok(!('.env' in unzipSync(data)))
+        const { createHash } = await import('node:crypto')
+        return { ...release, status: 'verified', verified_release_id: release_id, image_digest: 'image',
+          url: 'https://' + app_id + '.apps.deploypop.com', source_sha256: createHash('sha256').update(data).digest('hex') }
+      }
+      assert.fail(path)
+    },
+    getPublic: async () => new Response('', { headers: { 'x-deploypop-release': release_id, 'x-deploypop-image': 'image' } })
+  }
+  async function run(handle, args = []) {
+    handler = handle
+    const result = await runAgent([root, ...args], io)
+    if (browserTask) assert.deepEqual(await browserTask, JSON.parse(JSON.stringify(result)))
+    assert.ok(!JSON.stringify(result).includes(token))
+    assert.ok(!JSON.stringify(result).includes(me.email))
+    return result
+  }
+  return { root, run, calls, put, io, app_id }
+}
+
+test('new project: browser sign-in, no publication before explicit approval, verified output only', async t => {
+  const { run, calls, app_id } = setup(t, true)
+  const kinds = []
+  const result = await run(async (state, post) => {
+    const { id, kind } = state
+    kinds.push(kind)
+    assert.ok(!JSON.stringify(state).includes('87654321'))
+    if (kind === 'publish') {
+      assert.equal(state.review.count, 1)
+      assert.equal(state.review.runtime, 'static')
+      assert.deepEqual(calls, ['auth/challenges', 'auth/sessions'])
+      assert.equal((await post({ id, value: 'y' })).status, 400)
+      assert.equal((await post({ id, value: 'publish' }, { origin: 'https://example.invalid' })).status, 403)
+      assert.equal((await post({}, { 'x-deploypop': 'invalid' })).status, 403)
+      assert.equal((await post({ id: id - 1, value: 'publish' })).status, 409)
+    }
+    const answer = { id, value: { email: 'reader@example.invalid', code: '87654321', publish: 'publish' }[kind] }
+    assert.equal((await post(answer)).status, 200)
+    assert.equal((await post(answer)).status, 409)
+  })
+  assert.deepEqual(kinds, ['email','code','publish'])
+  assert.deepEqual(result, { status: 'verified', version: 1, url: 'https://' + app_id + '.apps.deploypop.com' })
+})
+
+for (const mode of ['cancel', 'change', 'expire', 'wrong version']) {
+  test('agent handles ' + mode + ' without false success', async t => {
+    const { run, put, io, calls } = setup(t)
+    if (mode === 'expire') io.timeout = 90
+    if (mode === 'wrong version') io.getPublic = async () => new Response('old')
+    const result = await run(async ({ id, kind }, post) => {
+      assert.equal(kind, 'publish')
+      if (mode === 'expire') return
+      if (mode === 'change') put('index.html', 'changed')
+      await post({ id, value: mode === 'cancel' ? null : 'publish' })
+    })
+    assert.equal(result.status, ({ cancel: 'cancelled', expire: 'expired' })[mode] ?? 'failed')
+    assert.equal(result.url, undefined)
+    if (mode !== 'wrong version') assert.deepEqual(calls, ['me'])
+    else assert.match(result.message, /HTTPS/)
+  })
+}
+
+test('agent blocks unsafe overrides and credential-bearing files before sign-in', async t => {
+  const { run, calls, put } = setup(t)
+  for (const flag of ['--api', '--local', '--empty', '--yes', '--runtime'])
+    assert.equal((await run(null, [flag])).status, 'failed')
+  put('app.js', 'const password = "synthetic_example"')
+  assert.equal((await run()).status, 'preview_failed')
+  assert.deepEqual(calls, [])
+})
+
+test('first database import never prompts for browser approval or sends data', async t => {
+  const { root, put, run, calls } = setup(t)
+  mkdirSync(join(root, 'data'))
+  put('package.json', JSON.stringify({ scripts: { start: 'node db.js' } }))
+  put('db.js', "new DatabaseSync('data/notes.db')")
+  put('data/notes.db', 'SQLite format 3\0fixture')
+  const result = await run()
+  assert.equal(result.status, 'failed')
+  assert.match(result.message, /迁移/)
+  assert.deepEqual(calls, ['me'])
+})
+
+test('private sessions, blocked browser and failed sign-in never send a project', async t => {
+  const { io, run, calls } = setup(t)
+  const saved = io.vault.getPassword()
+  io.vault.getPassword = () => saved.replace(managed, 'https://private.example.invalid')
+  assert.match((await run()).message, /其他服务/)
+  io.vault.getPassword = () => null
+  io.open = async () => { throw Error('launch failed') }
+  assert.match((await run()).message, /浏览器/)
+  assert.deepEqual(calls, [])
+})
+
+test('invitation rejection is reported without exposing email', async t => {
+  const { io, run } = setup(t, true)
+  io.send = async () => { throw Object.assign(Error('reader@example.invalid'), { status: 401 }) }
+  const result = await run(async ({ id }, post) => { await post({ id, value: 'reader@example.invalid' }) })
+  assert.equal(result.httpStatus, 401)
+  assert.equal(result.status, 'failed')
+})

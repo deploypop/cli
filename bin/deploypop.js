@@ -13,6 +13,9 @@ if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   console.log('DeployPop · npx deploypop deploy  (托管内测需获邀，上传前会列出文件供确认)')
   console.log('npx deploypop status  ·  npx deploypop --version')
   console.log(usage + '\n' + help + '\n' + projectHelp)
+} else if (args[0] === 'agent') {
+  const { agentCommand } = await import('../src/agent.js')
+  await agentCommand(args.slice(1))
 } else if (['deploy', 'list', 'link', 'unlink', 'status', 'logs', 'history', 'rollback'].includes(args[0])) {
   await projectCommand(args)
 } else if (['login', 'whoami', 'sessions', 'logout'].includes(args[0])) {

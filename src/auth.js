@@ -112,7 +112,7 @@ function show(me, print) {
 
 async function signIn(origin, ask, send, print) {
   print('登录 ' + origin + (origin === managed ? '。目前仅限获邀内测账号。' : '。首次验证后会自动创建个人账号和工作区。'))
-  const email = (await ask('邮箱：')).trim()
+  const email = (await ask('邮箱：', false, 'email')).trim()
   const secret = randomBytes(32)
   const proof = secret.toString('hex')
   const request_hash = createHash('sha256').update(secret).digest('hex')
@@ -122,7 +122,7 @@ async function signIn(origin, ask, send, print) {
   print('请只在发起登录的终端输入验证码，不要转发。')
   let remaining = 5
   while (remaining > 0) {
-    const code = await ask('8 位验证码（输入隐藏）：', true)
+    const code = await ask('8 位验证码（输入隐藏）：', true, 'code')
     if (code.toLowerCase() === 'r') {
       try {
         await send(origin, 'POST', 'auth/challenges/' + challenge_id + '/resend', { proof })

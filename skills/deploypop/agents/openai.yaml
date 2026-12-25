@@ -1,0 +1,4 @@
+interface:
+  display_name: "DeployPop"
+  short_description: "检查本地网页，在浏览器确认公开发布并获取核验过的分享链接"
+  default_prompt: "请用 $deploypop 检查当前网页，等我在浏览器确认后发布到网上。"

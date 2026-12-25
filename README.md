@@ -7,6 +7,8 @@
 
 **DeployPop** publishes a page from your computer so anyone can open it in a browser. You don’t need to set up a server or a domain.
 
+**Local preview build** · With the bundled DeployPop skill installed, ask Codex or Claude Code to publish this page. Review files and approve public access in your desktop browser. The published 0.1.1 CLI still uses the terminal.
+
 ## Quickstart
 
 Open a terminal in the folder containing your page. You’ll need Node.js 20 or later and npm.

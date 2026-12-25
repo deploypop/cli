@@ -22,7 +22,9 @@ test('npm package includes only the executable, runtime modules and public metad
   const [tarball] = JSON.parse(output)
   assert.equal(tarball.id, 'deploypop@' + manifest.version)
   assert.deepEqual(tarball.files.map(file => file.path).sort(), [
-    'README.md', 'bin/deploypop.js', 'package.json', 'src/auth.js', 'src/data.js',
+    'README.md', 'bin/deploypop.js', 'package.json',
+    'skills/deploypop/SKILL.md', 'skills/deploypop/agents/openai.yaml', 'skills/deploypop/scripts/run.mjs',
+    'src/agent.js', 'src/auth.js', 'src/authorize.html', 'src/data.js',
     'src/migration.js', 'src/preview.js', 'src/projects.js', 'src/share.js'
   ])
   assert.deepEqual(Object.keys(manifest.scripts), ['test'])

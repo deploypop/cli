@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发布网页 · DeployPop</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fffaf1;color:#21211f;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(100% - 32px,580px);margin:clamp(20px,9vh,90px) auto}
+header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{font-size:22px;font-weight:800;letter-spacing:-.8px}
+header small{margin-left:auto;font-weight:500;font-size:13px;color:#615d55;letter-spacing:0}
+svg{width:34px;height:34px}
+section{margin:24px 0 16px;padding:clamp(18px,5vw,36px);background:white;border:1px solid #e6ddcf;border-radius:22px;box-shadow:0 10px 40px #48290a09}
+h1{margin:0;font-size:clamp(24px,5vw,32px);line-height:1.3}
+p{margin:12px 0 20px;color:#585449;overflow-wrap:anywhere}
+#summary{font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
+#files{margin:12px 0 4px;background:#fff8ee;color:#363126;font-size:14px}
+details{margin:10px 0 24px}summary{font-size:14px;cursor:pointer;color:#664a38}
+pre{font:13px/1.75 ui-monospace,monospace;background:#faf8f4;padding:16px;border-radius:12px;max-height:35vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+input,button,a{font:inherit;border-radius:10px;padding:12px 16px}
+input{width:100%;border:1px solid #aaa398;margin:0 0 18px}
+button{cursor:pointer;font-weight:600;background:#f5f3ee;color:#393832;border:none}
+#next{background:#cf3900;color:white;flex:1}
+button:hover{filter:brightness(.94)}
+button:focus-visible,input:focus-visible{outline:3px solid #124dd8;outline-offset:3px}
+a{display:block;overflow-wrap:anywhere;background:#edfaf3;color:#14583e}
+[hidden]{display:none}aside{font-size:13px;color:#706b64;text-align:center}
+</style>
+<main>
+<header><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#f54a12"/><path d="M6 17 30 6 20 30l-4-10-10-3Z" fill="white"/><path d="M16 20 25 11" stroke="#f54a12" stroke-width="2"/></svg>DeployPop<small>本机授权 · 邀请内测</small></header>
+<section>
+<h1 id="title" aria-live="polite">正在连接本机</h1>
+<p id="info"></p>
+<div hidden id="summary"></div>
+<pre hidden id="files" tabindex="0"></pre>
+<details hidden><summary></summary><pre id="details" tabindex="0"></pre></details>
+<form hidden autocomplete="off">
+<input hidden aria-label="受邀邮箱或验证码" required>
+<footer><button id="next" type="submit"></button><button id="resend" type="button" hidden>重发</button><button id="cancel" type="button">取消</button></footer>
+</form>
+<a hidden rel="noreferrer noopener" target="_blank"></a>
+</section>
+<aside>只在本页输入验证码。请勿转发授权页面或把验证码发给 AI。</aside>
+</main>
+<script>
+const key = location.hash.slice(1)
+history.replaceState(null,'','/')
+const el = s => document.querySelector(s)
+const form = el('form'), input = el('input'), title = el('h1'), info = el('p'), details = el('pre')
+let current, timer, running = false
+function display(state){
+  current = state
+  const { kind, lines, result } = state
+  form.hidden = kind === 'busy' || kind === 'done'
+  el('#summary').hidden = el('#files').hidden = el('details').hidden = true
+  input.value = ''
+  if (kind === 'busy') {
+    title.textContent = state.publishing ? '正在发布并核对网址…' : '正在处理…'
+    info.textContent = state.publishing ? '发布可能需要几分钟，完成后会在这里和 AI 对话中显示结果。' : '请稍候。'
+    return
+  }
+  if (kind === 'done') {
+    const ok = result.status === 'verified'
+    title.textContent = ok ? '你的网页已上线' : result.status === 'cancelled' ? '已取消发布' : '未确认上线'
+    info.textContent = ok ? '已核对本次发布版本。任何人都能打开这个网址。' : result.message
+    if (ok) {
+      const link = el('a')
+      link.href = link.textContent = result.url
+      link.hidden = false
+    }
+    return
+  }
+  const email = kind === 'email', code = kind === 'code'
+  input.hidden = input.disabled = kind === 'publish'
+  el('#resend').hidden = !code
+  el('#next').textContent = email ? '发送验证码' : code ? '验证邮箱' : '确认上传并公开发布'
+  if (email || code) {
+    title.textContent = email ? '登录 DeployPop' : '查看你的邮箱'
+    info.textContent = email ? '输入受邀邮箱。登录后，你还可以检查文件并决定是否公开。' :
+      '请输入 8 位验证码，5 分钟内有效。' + lines.at(-1)
+    input.type = email ? 'email' : 'password'
+    input.placeholder = email ? '受邀邮箱' : '8 位验证码'
+    input.inputMode = email ? 'email' : 'numeric'
+    input.pattern = email ? '.+@.+' : '[0-9]{8}'
+    input.autocomplete = email ? 'email' : 'one-time-code'
+    input.focus()
+  } else {
+    const review = state.review
+    title.textContent = review.updating ? '更新已公开的网页？' : '确认公开这个网页？'
+    el('#summary').hidden = false
+    el('#summary').textContent = [review.name+' · '+review.runtime, review.account, ...review.warnings].join('\n')
+    info.textContent = '任何人都能访问。请核对账号、目标和文件，移除私人照片、密钥及内部资料。'
+    details.textContent = lines.join('\n') + '\n' + state.question.replace(/\[y\/N\].*$/, '')
+    el('#files').textContent = '将上传 ' + review.count + ' 个文件\n' + review.files.map(path => '  '+path.replace(/[\p{Cc}\p{Cf}]/gu, '�')).join('\n')
+    el('summary').textContent = '查看项目路径、已排除的 '+review.skipped+' 项及发布详情'
+    el('details').hidden = el('#files').hidden = false
+  }
+}
+async function step(answer = {}) {
+  if (running) return
+  running = true
+  clearTimeout(timer)
+  try {
+    const response = await fetch('/step', {
+      method:'POST', headers:{'Content-Type':'application/json','X-DeployPop':key},
+      body:JSON.stringify(answer), redirect:'error', credentials:'omit'
+    })
+    if (!response.ok) throw Error()
+    const state = await response.json()
+    if (current?.kind !== state.kind || current?.id !== state.id || state.publishing !== current?.publishing) display(state)
+    if (state.kind !== 'done') timer = setTimeout(() => step(), state.kind === 'busy' ? 350 : 1000)
+  } catch {
+    display({kind:'done',result:{status:'offline',message:'本机连接已结束。请回到 AI 对话核对状态，避免重复发布。'}})
+  } finally { running = false }
+}
+function answer(value, id = current?.id) {
+  if (!id || id !== current?.id) return
+  if (running) { setTimeout(() => answer(value, id), 40); return }
+  step({id, value})
+  input.value = ''
+  form.hidden = true
+}
+form.onsubmit = e => { e.preventDefault(); answer(current.kind === 'publish' ? 'publish' : input.value.trim()) }
+el('#cancel').onclick = () => answer(null)
+el('#resend').onclick = () => answer('r')
+step()
+</script>
+</html>

@@ -8,7 +8,8 @@ import { managed, Notice, keyring, quotaMessages, request, runAuth, safe, termin
 import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
-export const projectHelp = `deploypop deploy [directory] [--runtime static|vite|node] [--empty] [--local | --api https://HOST]
+export const projectHelp = `deploypop agent [directory] [--runtime static|vite|node]  (本机浏览器确认，输出 JSON)
+deploypop deploy [directory] [--runtime static|vite|node] [--empty] [--local | --api https://HOST]
 deploypop list
 deploypop link [directory] --app APP_ID
 deploypop unlink [directory]
@@ -186,7 +187,9 @@ export async function project(args, io) {
       if (live.app_id !== state.app || live.release_id !== result.verified_release_id || live.status !== 'verified')
         throw new Notice('当前版本已变化，请用 deploypop status 复查。')
       print('正在从本机核对公网 HTTPS 和发布版本…')
-      print((current ? '可分享 ' : '上次成功版本 v' + live.ordinal + ' · ') + await verifyShare(live, io.getPublic, io.wait))
+      const url = await verifyShare(live, io.getPublic, io.wait)
+      print((current ? '可分享 ' : '上次成功版本 v' + live.ordinal + ' · ') + url)
+      if (current) io.verified?.({ url, version: live.ordinal })
     } catch (err) {
       if (current) throw err
       print('先前版本的公网地址暂未核对通过。')
@@ -308,7 +311,13 @@ export async function project(args, io) {
     const question = transfer ? '确认向上述服务上传源码及迁移包？上线后应用可读取这些数据 [y/N] ' : snap.data.status === 'ambiguous'
       ? '数据库类型有歧义，平台不会自动选择。确认按清单上传并继续发布？[y/N] '
       : '确认上传以上文件？[y/N] '
-    if (!yes(await ask(question))) return print('已取消，未上传。')
+    io.review?.({
+      name: safe(a?.name || name), updating: Boolean(a), account: safe(me.email),
+      count: snap.files.length, runtime: snap.runtime, files: snap.files, skipped: snap.skipped,
+      warnings: [...snap.warnings, ...dataSummary(snap.data).slice(1),
+        ...(a?.active_release_id ? ['当前有未完成的发布，请先核对任务详情。'] : [])]
+    })
+    if (!yes(await ask(question, false, 'publish'))) return print('已取消，未上传。')
     const check = snapshot(root, runtime)
     if (check.digest !== snap.digest || check.runtime !== snap.runtime || JSON.stringify(check.data) !== JSON.stringify(snap.data))
       throw new Notice('确认期间项目文件发生变化，请重新预览。')
@@ -396,6 +405,7 @@ export async function project(args, io) {
       if (result.status === 'verified' && result.sqlite_file)
         print('已绑定 SQLite 和 data/ 持久卷。仅回滚代码不会回退数据。')
       if (result.status === 'failed') {
+        io.failure?.(result.error_code)
         const advice = {
           MIGRATION_FAILED: '迁移或内容校验未通过，原数据保留。请核对源库和附件，勿向部分导入的库重复写入。',
           DATABASE_FAILED: '业务库未通过连接检查，请核对数据库实例、原卷及凭据绑定。不要删除原库。',
