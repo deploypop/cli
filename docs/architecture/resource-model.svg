@@ -49,15 +49,15 @@ rect.box,path {stroke:#111;stroke-width:2;fill:none}
 <text x="190" y="960" class="sub">本机快照与附件 → 单独上传 → 写入新库和服务卷 → 内容校验 → 启动候选</text>
 <text x="190" y="1003" class="sub">导入记录随逻辑服务保留。更新与回滚复用原数据，导入中断后禁止重复写入。</text>
 <path d="M38 1044H1064"/>
-<text x="40" y="1092" class="heading">公网内测</text>
-<text x="190" y="1090" class="sub">受邀创作者 → CLI 发布 → 已验收应用 → HTTPS 原址 → 访客打开</text>
+<text x="40" y="1092" class="heading">公网发布</text>
+<text x="190" y="1090" class="sub">创作者 → CLI 发布 → 已验收应用 → HTTPS 原址 → 访客打开</text>
 <text x="190" y="1133" class="sub">仅为有效应用路由签发证书。客户端核对公网响应中的版本和镜像摘要后给出分享链接。</text>
 <path d="M38 1162H1064"/>
-<text x="40" y="1210" class="heading">内测邀请</text>
-<text x="190" y="1208" class="sub">受邀邮箱 → 终端或本机浏览器（原型）→ 登录个人工作区 → 核对文件 → 确认公开</text>
+<text x="40" y="1210" class="heading">自助注册</text>
+<text x="190" y="1208" class="sub">验证邮箱 → 首次注册或登录→ 登录个人工作区 → 核对文件 → 确认公开</text>
 <text x="190" y="1251" class="sub">有效会话免重复收信。撤销资格会吊销设备会话，原有服务与访问地址保留。</text>
 <path d="M38 1284H1064"/>
 <text x="40" y="1332" class="heading">本地验证</text>
-<text x="190" y="1330" class="sub">受邀用户 → 个人工作区 → 最多 11 个应用 ID。静态目录与 Vite 共 10 个，Node.js 共 1 个。</text>
+<text x="190" y="1330" class="sub">免费账号 → 个人工作区 → 最多 11 个应用 ID。静态目录与 Vite 共 10 个，Node.js 共 1 个。</text>
 <text x="190" y="1371" class="sub">有库与无库后端共用名额。同类更新不重复计数，跨类发布和回滚先检查目标名额。</text>
 </svg>

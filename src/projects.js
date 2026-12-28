@@ -329,7 +329,7 @@ export async function project(args, io) {
     io.review?.({
       name: safe(a?.name || name), updating: Boolean(a), account: safe(me.email),
       count: snap.files.length, runtime: snap.runtime, files: snap.files, skipped: snap.skipped,
-      warnings: [...snap.warnings, ...dataSummary(snap.data).slice(1),
+      warnings: [...(quota ? ['免费名额已用 · 静态 ' + quota.static + '/' + quota.static_limit + ' · Node.js ' + quota.backend + '/' + quota.backend_limit] : []), ...snap.warnings, ...dataSummary(snap.data).slice(1),
         ...(a?.active_release_id ? ['当前有未完成的发布，请先核对任务详情。'] : [])]
     })
     if (!yes(await ask(question, false, 'publish'))) return print('已取消，未上传。')
@@ -337,10 +337,24 @@ export async function project(args, io) {
     if (check.digest !== snap.digest || check.runtime !== snap.runtime || JSON.stringify(check.data) !== JSON.stringify(snap.data))
       throw new Notice('确认期间项目文件发生变化，请重新预览。')
     if (!a) {
-      state.createKey ??= randomUUID()
+      if (!state.createKey) {
+        state.createKey = randomUUID()
+        // Keep the original request shape across retries and CLI upgrades.
+        if (origin === managed && quota) state.createRuntime = snap.runtime
+      }
       state.name = name
       save()
-      a = await call('POST', 'apps', { name }, state.createKey)
+      const create = state.createRuntime ? { name, runtime: state.createRuntime } : { name }
+      try {
+        a = await call('POST', 'apps', create, state.createKey)
+      } catch (err) {
+        if (err.status === 429) {
+          delete state.createKey
+          delete state.createRuntime
+          save()
+        }
+        throw err
+      }
       if (!validID(a.app_id)) throw new Notice('应用响应无效。')
       state.app = a.app_id
       save()

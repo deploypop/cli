@@ -10,7 +10,7 @@ const usage = 'Usage: deploypop [preview [directory]] [--json] [--runtime static
 if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   console.log(createRequire(import.meta.url)('../package.json').version)
 } else if (args.includes('--help') || args.includes('-h')) {
-  console.log('DeployPop · npx deploypop deploy  (托管内测需获邀，上传前会列出文件供确认)')
+  console.log('DeployPop · npx deploypop deploy  (首次验证邮箱即免费注册，上传前会列出文件供确认)')
   console.log('npx deploypop status  ·  npx deploypop --version')
   console.log(usage + '\n' + help + '\n' + projectHelp)
 } else if (args[0] === 'agent') {

@@ -1,5 +1,7 @@
 # ADR 002 · CLI 通过 DeployPop 服务端发布
 
+**2026-12-28 · 自助注册。** 官网、CLI 与 Skill 共用邮箱身份。首次验证创建个人工作区，已有账号沿用应用和名额。每个免费工作区可发布 10 个静态网页和 1 个可带数据库的 Node.js 应用。申请新应用时附带运行类型供预检，服务端登记时再次核对。
+
 2026 年 12 月 23 日 · 替代 [ADR 001](001-resource-model.md) 中每个 App 必须创建 Dokploy Project、每个 Service 绑定 Application 和直接通过面板提交 ZIP 的约定。保留工作区归属、应用 ID、原址更新、可选数据库以及 Release 和 Deployment 的区别。
 
 ![资源归属与两次发布](resource-model.svg)

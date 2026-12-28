@@ -28,7 +28,7 @@ a{display:block;overflow-wrap:anywhere;background:#edfaf3;color:#14583e}
 [hidden]{display:none}aside{font-size:13px;color:#706b64;text-align:center}
 </style>
 <main>
-<header><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#f54a12"/><path d="M6 17 30 6 20 30l-4-10-10-3Z" fill="white"/><path d="M16 20 25 11" stroke="#f54a12" stroke-width="2"/></svg>DeployPop<small>本机授权 · 邀请内测</small></header>
+<header><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#f54a12"/><path d="M6 17 30 6 20 30l-4-10-10-3Z" fill="white"/><path d="M16 20 25 11" stroke="#f54a12" stroke-width="2"/></svg>DeployPop<small>本机授权</small></header>
 <section>
 <h1 id="title" aria-live="polite">正在连接本机</h1>
 <p id="info"></p>
@@ -36,7 +36,7 @@ a{display:block;overflow-wrap:anywhere;background:#edfaf3;color:#14583e}
 <pre hidden id="files" tabindex="0"></pre>
 <details hidden><summary></summary><pre id="details" tabindex="0"></pre></details>
 <form hidden autocomplete="off">
-<input hidden aria-label="受邀邮箱或验证码" required>
+<input hidden aria-label="邮箱或验证码" required>
 <footer><button id="next" type="submit"></button><button id="resend" type="button" hidden>重发</button><button id="cancel" type="button">取消</button></footer>
 </form>
 <a hidden rel="noreferrer noopener" target="_blank"></a>
@@ -81,10 +81,10 @@ function display(state){
   el('#next').textContent = email ? '发送验证码' : code ? '验证邮箱' : '确认上传并公开发布'
   if (email || code) {
     title.textContent = email ? '登录 DeployPop' : '查看你的邮箱'
-    info.textContent = email ? '输入受邀邮箱。登录后，你还可以检查文件并决定是否公开。' :
+    info.textContent = email ? '首次验证邮箱即免费注册。可发布 10 个静态网页和 1 个 Node.js 应用，后者可带一个数据库。上传前还会请你确认。' :
       '请输入 8 位验证码，5 分钟内有效。' + lines.at(-1)
     input.type = email ? 'email' : 'password'
-    input.placeholder = email ? '受邀邮箱' : '8 位验证码'
+    input.placeholder = email ? '邮箱' : '8 位验证码'
     input.inputMode = email ? 'email' : 'numeric'
     input.pattern = email ? '.+@.+' : '[0-9]{8}'
     input.autocomplete = email ? 'email' : 'one-time-code'

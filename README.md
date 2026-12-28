@@ -15,7 +15,7 @@ Install the [DeployPop skill](https://github.com/deploypop/skills) with Node.js 
 npx -y skills add deploypop/skills -g -a codex claude-code -y
 ```
 
-Open your page in a new session and ask “Use DeployPop to check my files, then let me approve public access in my browser.” The first run downloads the matching CLI from npm. File checks need no invitation. Publishing requires an invited email, a desktop browser and the system credential store. Only enter your email code in the local approval page.
+Open your page in a new session and ask “Use DeployPop to check my files, then let me approve public access in my browser.” The first run downloads the matching CLI from npm. No sign-in is needed to check files. Publishing requires an email address, a desktop browser and the system credential store. Only enter your email code in the local approval page.
 
 ## Quickstart
 
@@ -44,27 +44,27 @@ Don’t upload or publish anything yet.
 npx deploypop preview
 ```
 
-This lists files locally. Nothing is uploaded, and you don’t need an invitation. Check the files for passwords, private photos and anything else you don’t want to share.
+This lists files locally. Nothing is uploaded, and you don’t need to sign in. Check the files for passwords, private photos and anything else you don’t want to share.
 
 ### 2. Publish your page
 
-> Publishing requires an **email invitation**. Published pages are **public**. Visitors don’t need to sign in.
+> Verify your email to create a **free account**. Each account includes 10 static sites (including static Vite builds) and one Node.js app with or without a database. SQLite, MySQL and PostgreSQL share that same backend slot. Published pages are **public**. Visitors don’t need to sign in.
 
 ```sh
 npx deploypop deploy
 ```
 
-On your first run, enter your invited email and the code from your inbox in the terminal. Check the destination and files before confirming the upload.
+On your first run, enter your email and the code from your inbox in the terminal. Check the destination and files before confirming the upload.
 
 When you see **可分享** (ready to share), copy the link next to it and open it on your phone to check the page.
 
 ## What's new
 
-### Check your page before sharing · [v0.3.0](https://github.com/deploypop/cli/releases/tag/v0.3.0)
+### Check your page before sharing · [v0.4.0](https://github.com/deploypop/cli/releases/tag/v0.4.0)
 
 Preview flags missing assets, capitalization mismatches and local addresses. After a hosted deployment, the CLI opens the public homepage in a fresh local Chrome session at desktop and mobile widths. It checks the release, rendering, loading errors and overflow. Install Google Chrome separately for these checks.
 
-Run `npx deploypop@0.3.0 status` in the same directory to check again without uploading. If a check is incomplete, review the page before sharing. Check external integrations and interactive tasks yourself.
+Run `npx deploypop@0.4.0 status` in the same directory to check again without uploading. If a check is incomplete, review the page before sharing. Check external integrations and interactive tasks yourself.
 
 ### Browser approval for AI publishing · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
 
@@ -77,7 +77,7 @@ Review the files and target before uploading. The assistant gets the share link 
 
 ### Publish a page from your computer · v0.1.0
 
-- **Check files before uploading.** Review the list and move any private photos out of the folder. You don’t need an invitation to check.
+- **Check files before uploading.** Review the list and move any private photos out of the folder. No sign-in is needed to check.
 - **Check the result after closing the window.** Once the upload finishes, you can return to the original folder later to see whether your page went live.
 
 ## Common tasks

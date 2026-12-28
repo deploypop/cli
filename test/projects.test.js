@@ -556,8 +556,9 @@ test('managed deploy warns before confirmation and does not create an app on can
   assert.ok(lines.at(-1).includes('未上传'))
 })
 
-test('one deploy handles invitation, sign-in, public verification and session reuse', async t => {
+test('one deploy handles self-registration, public verification and session reuse', async t => {
   const { root, io, me, token } = fixture(t)
+  me.app_quota = { static: 0, static_limit: 10, backend: 0, backend_limit: 1, apps: 0, app_limit: 11 }
   let entry, emails = 0, uploads = 0, checks = 0
   const prompts = [], output = []
   const app = randomUUID(), challenge = randomUUID()
@@ -577,6 +578,7 @@ test('one deploy handles invitation, sign-in, public verification and session re
     if (path === 'auth/sessions') return { ...me, token }
     assert.equal(bearer, token)
     if (path === 'me') return me
+    if (path === 'apps') assert.equal(body.runtime, 'static')
     if (path.startsWith('apps') && !path.endsWith('/releases')) return { app_id: app, name: 'demo' }
     if (path.endsWith('/releases')) {
       release = { app_id: app, release_id: randomUUID(), publisher_enabled: true,
@@ -598,11 +600,13 @@ test('one deploy handles invitation, sign-in, public verification and session re
   await project(['deploy', root], io)
   assert.deepEqual([emails, uploads, checks], [1, 2, 4])
   assert.equal(prompts.length, 4)
+  assert.match(output.join(''), /首次验证邮箱即免费注册/)
+  assert.doesNotMatch(output.join(''), /受邀|获邀/)
   assert.equal(output.filter(line => line === '可分享 ' + url).length, 2)
   assert.ok(!output.join('').includes('00112233'))
 })
 
-test('invite quota stops new apps before confirmation and permits updates at capacity', async t => {
+test('free quota stops new apps before confirmation and permits updates at capacity', async t => {
   const { root, io, me, put } = fixture(t)
   const lines = []
   io.print = line => lines.push(line)

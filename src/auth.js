@@ -89,7 +89,7 @@ export async function request(origin, method, path, data, token, key) {
       503: '上传服务暂不可用，请稍后重试。'
     })[response.status]) || {
       400: '请检查邮箱和输入格式。',
-      401: path === 'auth/challenges' ? '该邮箱暂时无法登录。请核对获邀邮箱的原始拼写，或联系邀请人开通内测。' : '会话无效或已过期，请重新登录。',
+      401: path === 'auth/challenges' ? '该邮箱暂时无法登录。请核对邮箱拼写，或联系支持。' : '会话无效或已过期，请重新登录。',
       403: '撤销其他设备需要最近 5 分钟内登录。请先退出当前设备，再重新登录。',
       404: '未找到这台设备。',
       429: '请求过于频繁，请稍后再试。',
@@ -111,7 +111,7 @@ function show(me, print) {
 }
 
 async function signIn(origin, ask, send, print) {
-  print('登录 ' + origin + (origin === managed ? '。目前仅限获邀内测账号。' : '。首次验证后会自动创建个人账号和工作区。'))
+  print('登录 ' + origin + (origin === managed ? '。首次验证邮箱即免费注册。每个账号可发布 10 个静态网页和 1 个 Node.js 应用，后者可带一个数据库。' : '。首次验证后会自动创建个人账号和工作区。'))
   const email = (await ask('邮箱：', false, 'email')).trim()
   const secret = randomBytes(32)
   const proof = secret.toString('hex')

@@ -109,7 +109,7 @@ export async function runAgent(args, io = {}) {
     const vault = io.vault ?? await keyring()
     // Never switch an existing private deployment to hosted publishing.
     const saved = credentials(vault)
-    if (saved && saved.origin !== managed) throw new Notice('当前会话使用其他服务。AI 发布仅支持 DeployPop 托管内测，请使用原服务的终端流程。')
+    if (saved && saved.origin !== managed) throw new Notice('当前会话使用其他服务。AI 发布仅支持 DeployPop 托管服务，请使用原服务的终端流程。')
     await project(['deploy', ...args, '--api', managed], {
       ...io, vault, print: line => lines.push(safe(line)),
       review: value => { review = value },
