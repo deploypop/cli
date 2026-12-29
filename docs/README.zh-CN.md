@@ -59,11 +59,17 @@ npx deploypop deploy
 
 ## 功能更新
 
+### 在本机检查 Go 项目 · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
+
+运行 `npx deploypop@0.5.0 preview ./service --runtime go` 检查单个 Go 模块，文件不会上传。发布前请确认服务端已启用 Go。Go 和 Node.js 共用一个后端名额，只有 Node.js 可绑定托管数据库。
+
+管理员可使用[签名升级与回退命令](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md)，需要独立授权。普通应用发布权限不变。
+
 ### 分享前自动检查首页 · [v0.4.0](https://github.com/deploypop/cli/releases/tag/v0.4.0)
 
 预检会提示资源缺失、大小写不一致和本机地址。托管发布完成后，CLI 使用本机安装的 Google Chrome 以未登录状态检查桌面和手机首页，核对版本、首屏、加载错误及布局。CLI 不会自动安装 Chrome。
 
-在原目录运行 `npx deploypop@0.4.0 status` 可以重新检查，不会重复上传。浏览器未安装、检查超时或遇到站外依赖时，请先人工复核。按钮、表单和业务操作仍需单独测试。
+在原目录运行 `npx deploypop status` 可以重新检查，不会重复上传。浏览器未安装、检查超时或遇到站外依赖时，请先人工复核。按钮、表单和业务操作仍需单独测试。
 
 ### 在浏览器确认 AI 发起的发布 · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
 

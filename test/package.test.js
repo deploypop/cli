@@ -14,6 +14,14 @@ test('CLI identifies the installed version and explains first deploy without log
   assert.match(run(entry, '--help'), /npx deploypop deploy/)
 })
 
+test('bundled skill installs and documents the CLI release being packed', () => {
+  const read = path => readFileSync(new URL('../skills/deploypop/' + path, import.meta.url), 'utf8')
+  assert.equal(read('scripts/run.mjs').match(/const version = '([^']+)'/)?.[1], manifest.version)
+  const pins = [...read('SKILL.md').matchAll(/deploypop@([0-9.]+)/g)]
+  assert.ok(pins.length > 0)
+  for (const pin of pins) assert.equal(pin[1], manifest.version)
+})
+
 test('npm package includes only the executable, runtime modules and public metadata', () => {
   const flags = ['pack', '--json', '--dry-run', '--ignore-scripts']
   const output = process.env.npm_execpath

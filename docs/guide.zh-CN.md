@@ -116,7 +116,7 @@ node bin/deploypop.js preview /path/to/my-web-app --json
 
 预览和上传共用同一套规则。静态站需要根目录 index.html，Vite 项目还需要 vite 依赖和 build 脚本，Node 项目需要 start 脚本。多项目仓库可直接传应用子目录，入口有歧义时给 preview 或 deploy 加 `--runtime static`、`--runtime vite` 或 `--runtime node`。已有静态产物可直接选择 dist 为根目录。
 
-仓库源码还支持 Go。用 `node bin/deploypop.js preview ./service --runtime go` 在本地检查单个模块。默认入口是根目录的 `main.go`，其他入口见[运行类型说明](architecture/002-service-bindings.md)。仅在支持 Go 的服务端发布，Go 与 Node.js 共用后端名额，不提供 Go 托管数据库绑定。固定使用 npm 0.4.0 的 Skill 暂不支持 Go。
+CLI 0.5.0 起支持 Go 预检。用 `npx deploypop@0.5.0 preview ./service --runtime go` 在本地检查单个模块。默认入口是根目录的 `main.go`，其他入口见[运行类型说明](architecture/002-service-bindings.md)。仅在支持 Go 的服务端发布，Go 与 Node.js 共用后端名额，不提供 Go 托管数据库绑定。通过 Skill 检查时，确认其 CLI 版本至少为 0.5.0。
 
 - 读取各层 .gitignore 和 .deploypopignore。任一规则集排除的文件均不进入源码包。忽略规则不能把强制排除的文件加回来。
 - 排除依赖目录、生成目录、大多数隐藏文件、链接、常见密钥、数据库、日志和本地上传目录。检查常见凭据格式，命中会阻止上传，只报告位置和类别。仍需自行检查清单和代码内容。

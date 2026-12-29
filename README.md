@@ -60,11 +60,17 @@ When you see **可分享** (ready to share), copy the link next to it and open i
 
 ## What's new
 
+### Check a Go project locally · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
+
+Run `npx deploypop@0.5.0 preview ./service --runtime go` to check a single Go module without uploading. Publishing requires a Go-enabled server. Go and Node.js share one backend slot. Managed databases are available for Node.js only.
+
+Operators can use [signed platform releases](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md) with separate administrator access. Regular app permissions stay the same.
+
 ### Check your page before sharing · [v0.4.0](https://github.com/deploypop/cli/releases/tag/v0.4.0)
 
 Preview flags missing assets, capitalization mismatches and local addresses. After a hosted deployment, the CLI opens the public homepage in a fresh local Chrome session at desktop and mobile widths. It checks the release, rendering, loading errors and overflow. Install Google Chrome separately for these checks.
 
-Run `npx deploypop@0.4.0 status` in the same directory to check again without uploading. If a check is incomplete, review the page before sharing. Check external integrations and interactive tasks yourself.
+Run `npx deploypop status` in the same directory to check again without uploading. If a check is incomplete, review the page before sharing. Check external integrations and interactive tasks yourself.
 
 ### Browser approval for AI publishing · [v0.2.0](https://github.com/deploypop/cli/releases/tag/v0.2.0)
 
