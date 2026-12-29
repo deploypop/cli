@@ -48,7 +48,7 @@ This lists files locally. Nothing is uploaded, and you don’t need to sign in. 
 
 ### 2. Publish your page
 
-> Verify your email to create a **free account**. Each account includes 10 static sites (including static Vite builds) and one Node.js app with or without a database. SQLite, MySQL and PostgreSQL share that same backend slot. Published pages are **public**. Visitors don’t need to sign in.
+> Verify your email to create a **free account**. Each account includes 10 static sites (including static Vite builds) and one backend app (Node.js or Go). Only Node.js supports managed SQLite, MySQL or PostgreSQL. Published pages are **public**. Visitors don’t need to sign in.
 
 ```sh
 npx deploypop deploy
@@ -62,7 +62,9 @@ When you see **可分享** (ready to share), copy the link next to it and open i
 
 ### Check a Go project locally · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
 
-Run `npx deploypop@0.5.0 preview ./service --runtime go` to check a single Go module without uploading. Publishing requires a Go-enabled server. Go and Node.js share one backend slot. Managed databases are available for Node.js only.
+Run `npx deploypop@0.5.0 preview ./service --runtime go` to check a single Go module without uploading. Go apps must listen on the assigned `PORT`. For Gin and other public dependencies, include `go.mod` and `go.sum` and confirm the builder has a [module proxy or preloaded modules](https://github.com/deploypop/server/blob/main/docs/build.md#go-modules). A successful standard library build does not verify downloads. The hosted Gin test used a temporary proxy. Automatic module downloads are not enabled by default.
+
+To update in place, run `npx deploypop deploy --runtime go` in the original module folder. Confirm the existing app. Use `npx deploypop status` and `npx deploypop history` to distinguish a failed attempt from the live version.
 
 Operators can use [signed platform releases](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md) with separate administrator access. Regular app permissions stay the same.
 
@@ -94,4 +96,4 @@ Review the files and target before uploading. The assistant gets the share link 
 | Publish your changes | `npx deploypop deploy` |
 | List your apps | `npx deploypop list` |
 
-Supports static sites, Vite and Node.js. [CLI reference in Chinese](https://github.com/deploypop/cli/blob/main/docs/guide.zh-CN.md) · [Build log](https://github.com/deploypop/.github/tree/main/build-log)
+Supports static sites, Vite, Node.js and single-module Go apps. [CLI reference in Chinese](https://github.com/deploypop/cli/blob/main/docs/guide.zh-CN.md) · [Build log](https://github.com/deploypop/.github/tree/main/build-log)

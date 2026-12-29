@@ -7,6 +7,7 @@
 - [连接本地开发服务](#连接本地开发服务)
 - [部署前核对数据库和附件](#部署前核对数据库和附件)
 - [首次带上已有数据](#首次带上已有数据)
+- [更新 Go 应用及排查模块下载](#go-update)
 - [应用出问题时](#应用出问题时)
 - [查看发布结果和恢复版本](#查看发布结果和恢复版本)
 - [本地开发服务的邮箱登录](#本地开发服务的邮箱登录)
@@ -64,6 +65,37 @@ node bin/deploypop.js deploy /path/to/app --local
 - 仅信任自己核对过的数据库、代码和目标。数据库中的业务字段、函数和附件也可能包含敏感信息。放行前检查范围、删表逻辑和路径。导入后应用可能继续改写数据，确认业务记录、附件下载和新增记录都正常后再切换。首次迁移通过后更新和回滚沿用当前数据，不重放迁移包。
 - 当前不合并已有目标、不跨引擎转换、不复制实例账号或权限。导入中断的目标会被隔离，请核对状态，必要时解除本机绑定并使用全新应用重试，旧目标保留。见[服务端校验与限制](https://github.com/deploypop/server/blob/main/docs/publisher.md)。
 
+<a id="go-update"></a>
+
+## 更新 Go 应用及排查模块下载
+
+**托管实测范围**　2026 年 12 月 30 日用 CLI 0.5.0 将一个标准库应用更新为 Gin 应用。未启用代理时 v2 构建失败，v1 仍可访问。临时启用代理后，v3 下载了 30 个模块，在原网址通过验收。测试后已恢复配置，后续重新构建仍需确认依赖来源。
+
+回到第一次发布时的模块根目录，沿用原来的账号和服务。先查 `npx deploypop status`，记下应用、原网址和最近验收通过的版本。应用已占用唯一的后端名额时，更新仍可复用这个名额。若提示新建应用，请先取消并检查目录绑定。
+
+在可信项目中固定 Gin 等依赖的版本，检查以下命令产生的清单改动。使用单个 Go 模块，提供根目录 `main.go` 或[指定入口](architecture/002-service-bindings.md)，在所有网络接口监听 `PORT`。
+
+```sh
+go mod tidy
+go mod verify
+go test ./...
+npx deploypop@0.5.0 preview --runtime go --json
+```
+
+清单应包含源码、所需资源、`go.mod`，引入第三方模块时还要有 `go.sum`。模块名称和版本会对代理可见。只使用公开依赖，不要上传凭据。自动下载模式不支持 `replace`、私有模块或 CGO。预检不会实际下载模块，标准库项目能上线也不能证明能下载 Gin。先确认[构建器已启用模块代理或已预置所需依赖](https://github.com/deploypop/server/blob/main/docs/build.md#go-modules)。
+
+确认要公开更新时，在同一目录执行以下命令并核对目标。
+
+```sh
+npx deploypop@0.5.0 deploy --runtime go
+npx deploypop@0.5.0 status
+npx deploypop@0.5.0 history
+```
+
+- 本次显示 `verified` 后，再从原网址检查页面与动态接口。下载和缓存命中按模块计数。
+- 若最新版本失败，原网址仍可能返回上一个成功版本。先核对版本号和运行状态。网络中断时先查状态，不要重复创建应用。
+- 遇到 `DEPENDENCY_FAILED`，检查公开模块的版本、校验值及代理是否可用。若 `BUILD_FAILED` 很快出现且下载与命中均为零，检查构建器是否缺少代理和预置依赖，再排查代码编译。Go 项目无需添加 npm 安装脚本。
+
 ## 应用出问题时
 
 启用[运行观测](https://github.com/deploypop/server/blob/main/docs/runtime.md)后，在应用目录执行 `deploypop status`。例如 v2 构建失败时，仍可以看到 v1 的运行状态。观测超过 30 秒会显示未知。最近异常和恢复时间单独列出，运行实例重启不会改变版本号。
@@ -78,7 +110,7 @@ node bin/deploypop.js deploy /path/to/app --local
 
 更新失败时，查看最近验收通过的版本和原地址。试切换期间可能出现短暂错误。要恢复历史代码，用 `history` 找到已通过验收的版本，执行 `rollback 版本号` 并确认。平台用该版本的镜像创建一次新发布，原址重新验收。无需更改本地文件或重新构建，平台复用当前数据卷。应用的启动或迁移逻辑仍可能改动数据，回滚代码不会撤销这些写入。
 
-当前支持静态目录、常规 npm Vite 项目和带 start 的 Node.js 服务。缺少 package-lock.json 时会尝试在独立沙箱临时解析公开 npm 依赖，保留锁文件更利于复现。安装钩子和构建命令需要能离线运行。Vite 默认读取 dist，Node.js 服务应监听环境变量 PORT。私有依赖、复杂工作区和包含符号链接的构建产物仍需适配。
+当前支持静态目录、常规 npm Vite 项目、带 start 的 Node.js 服务和单模块 Go 服务。缺少 package-lock.json 时会尝试在独立沙箱临时解析公开 npm 依赖，保留锁文件更利于复现。安装钩子和构建命令需要能离线运行。Vite 默认读取 dist，Node.js 服务应监听环境变量 PORT。私有依赖、复杂工作区和包含符号链接的构建产物仍需适配。
 
 ## 本地开发服务的邮箱登录
 
@@ -114,7 +146,7 @@ node bin/deploypop.js preview /path/to/my-web-app --json
 
 预览列出候选文件和总大小，只读取项目元数据和文件，不执行脚本、构建、打包或上传。
 
-预览和上传共用同一套规则。静态站需要根目录 index.html，Vite 项目还需要 vite 依赖和 build 脚本，Node 项目需要 start 脚本。多项目仓库可直接传应用子目录，入口有歧义时给 preview 或 deploy 加 `--runtime static`、`--runtime vite` 或 `--runtime node`。已有静态产物可直接选择 dist 为根目录。
+预览和上传共用同一套规则。静态站需要根目录 index.html，Vite 项目还需要 vite 依赖和 build 脚本，Node 项目需要 start 脚本。多项目仓库可直接传应用子目录，入口有歧义时给 preview 或 deploy 加 `--runtime static`、`--runtime vite`、`--runtime node` 或 `--runtime go`。已有静态产物可直接选择 dist 为根目录。
 
 CLI 0.5.0 起支持 Go 预检。用 `npx deploypop@0.5.0 preview ./service --runtime go` 在本地检查单个模块。默认入口是根目录的 `main.go`，其他入口见[运行类型说明](architecture/002-service-bindings.md)。仅在支持 Go 的服务端发布，Go 与 Node.js 共用后端名额，不提供 Go 托管数据库绑定。通过 Skill 检查时，确认其 CLI 版本至少为 0.5.0。
 

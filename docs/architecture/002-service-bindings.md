@@ -2,7 +2,7 @@
 
 **CLI 0.5.0 插件，本地已验证。** [插件目录](../../src/plugins.js) 为 preview、deploy 和 agent 提供 Static、Vite、Node.js、Go 识别及名额类别。CLI 只提交类型与受检源码，服务端独立验证并固定构建插件的摘要。Go 与 Node.js 共享后端名额，只有 Node.js 可申请托管库。已验收版本按镜像摘要回滚。
 
-Go 预检可运行 `node bin/deploypop.js preview ./service --runtime go`。需单个 go.mod、根目录 main.go，或在 deploypop-go.txt 写一行 cmd/api 并提供相应 main.go。监听环境变量 PORT，外部模块需有 go.sum。构建器可从运行方指定的模块代理下载、校验并缓存依赖，未启用代理时沿用离线目录。当前不支持 CGO 和私有依赖。托管环境需单独验证 Go 构建能力。使用 Skill 时，Go 预检需要配套 CLI 0.5.0 或更高版本。
+Go 预检可运行 `node bin/deploypop.js preview ./service --runtime go`。需单个 go.mod、根目录 main.go，或在 deploypop-go.txt 写一行 cmd/api 并提供相应 main.go。监听环境变量 PORT，外部模块需有 go.sum。构建器可从运行方指定的模块代理下载、校验并缓存依赖，未启用代理时沿用离线目录。当前不支持 CGO 和私有依赖。托管服务已用标准库应用验证首发，临时启用模块代理后用 Gin 验证原址更新。外部模块下载默认未开启。使用 Skill 时，Go 预检需要配套 CLI 0.5.0 或更高版本。
 
 **2026-12-28 · 自助注册。** 官网、CLI 与 Skill 共用邮箱身份。首次验证创建个人工作区，已有账号沿用应用和名额。每个免费工作区可发布 10 个静态网页和 1 个可带数据库的 Node.js 应用。申请新应用时附带运行类型供预检，服务端登记时再次核对。
 

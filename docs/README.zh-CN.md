@@ -47,7 +47,7 @@ npx deploypop preview
 
 ### 2. 发布网页
 
-> 首次验证邮箱即**免费注册**。每个账号可发布 10 个静态网页（含 Vite 静态站）和 1 个 Node.js 应用。后端可选 SQLite、MySQL 或 PostgreSQL，不带库也占同一个后端名额。发布后的网页**公开可见**，访客无需登录。
+> 首次验证邮箱即**免费注册**。每个账号可发布 10 个静态网页（含 Vite 静态站）和 1 个后端应用（Node.js 或 Go）。只有 Node.js 可绑定托管的 SQLite、MySQL 或 PostgreSQL。发布后的网页**公开可见**，访客无需登录。
 
 ```sh
 npx deploypop deploy
@@ -61,7 +61,7 @@ npx deploypop deploy
 
 ### 在本机检查 Go 项目 · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
 
-运行 `npx deploypop@0.5.0 preview ./service --runtime go` 检查单个 Go 模块，文件不会上传。发布前请确认服务端已启用 Go。Go 和 Node.js 共用一个后端名额，只有 Node.js 可绑定托管数据库。
+运行 `npx deploypop@0.5.0 preview ./service --runtime go` 检查单个 Go 模块，文件不会上传。Go 服务要监听环境变量 `PORT` 指定的端口。使用 Gin 等公开依赖时要带上 `go.mod` 和 `go.sum`，确认构建器有模块代理或预置依赖。托管实测使用了临时代理，默认未开启自动下载。见[Go 原址更新与排错](guide.zh-CN.md#go-update)。
 
 管理员可使用[签名升级与回退命令](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md)，需要独立授权。普通应用发布权限不变。
 
@@ -93,4 +93,4 @@ npx deploypop deploy
 | 发布修改后的网页 | `npx deploypop deploy` |
 | 查看我的应用 | `npx deploypop list` |
 
-支持静态网页、Vite 和 Node.js 项目。[使用手册与排错](https://github.com/deploypop/cli/blob/main/docs/guide.zh-CN.md) · [开发日志](https://github.com/deploypop/.github/blob/main/build-log/README.zh-CN.md)
+支持静态网页、Vite、Node.js 和单模块 Go 项目。[使用手册与排错](https://github.com/deploypop/cli/blob/main/docs/guide.zh-CN.md) · [开发日志](https://github.com/deploypop/.github/blob/main/build-log/README.zh-CN.md)
