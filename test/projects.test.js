@@ -664,3 +664,26 @@ test('last app creation receipt is recovered even if the next login sees all IDs
   assert.equal(keys.length, 2)
   assert.equal(keys[0], keys[1])
 })
+
+test('Go status explains real zero counts without inferring missing modules from absent counters', async t => {
+  const { root, io, me } = fixture(t)
+  const app = randomUUID(), release = randomUUID()
+  const output = []
+  const result = { release_id: release, ordinal: 2, runtime: 'go', status: 'failed', error_code: 'BUILD_FAILED' }
+  io.print = line => output.push(line)
+  io.send = async (_, method, path) => {
+    assert.equal(method, 'GET')
+    if (path === 'me') return me
+    if (path === 'apps/' + app) return { app_id: app, name: 'example', latest_release_id: release }
+    assert.equal(path, 'releases/' + release)
+    return result
+  }
+  await project(['link', root, '--app', app], io)
+  for (const [downloads, cache_hits, hint] of [[0, 0, true], [1, 0, false], [0, 1, false], [undefined, undefined, false]]) {
+    output.length = 0
+    Object.assign(result, { downloads, cache_hits })
+    await project(['status', root], io)
+    assert.match(output.join(' '), /Go 构建失败.*CGO_ENABLED=0/)
+    assert.equal(output.some(line => line.includes('模块代理')), hint)
+  }
+})

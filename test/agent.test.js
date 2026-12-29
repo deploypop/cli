@@ -205,3 +205,31 @@ for (const status of ['issues','incomplete','changed']) {
     }
   })
 }
+
+test('Go failures keep the server code and avoid npm instructions even if the reply omits runtime', async t => {
+  for (const [code, hint] of [
+    ['DEPENDENCY_FAILED', /go.mod.*go.sum.*模块代理/],
+    ['BUILD_FAILED', /模块代理.*go build/],
+    ['BUILD_TIMEOUT', /Go 构建超时/],
+    ['OUTPUT_INVALID', /Go 构建产物/],
+    ['START_FAILED', /Go 服务.*PORT/]
+  ]) {
+    const { run, io, put, calls } = setup(t)
+    put('go.mod', 'module example.invalid/app\n')
+    put('main.go', 'package main\nfunc main(){}')
+    const send = io.send
+    io.send = async (...args) => {
+      const result = await send(...args)
+      if (args[1] !== 'PUT') return result
+      return { ...result, status: 'failed', error_code: code, verified_release_id: undefined,
+        downloads: 0, cache_hits: 0 }
+    }
+    const result = await run(async ({ id }, post) => post({ id, value: 'publish' }), ['--runtime','go'])
+    assert.equal(result.status, 'failed')
+    assert.equal(result.code, code)
+    assert.match(result.message, hint)
+    assert.doesNotMatch(result.message, /npm|安装脚本/)
+    assert.equal(calls.filter(path => path.endsWith('/source')).length, 1)
+    assert.equal(result.url, undefined)
+  }
+})

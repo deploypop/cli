@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join, dirname, delimiter, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const version = '0.5.0'
+const version = '0.5.1'
 const cache = join(homedir(), '.deploypop', 'skill-cli')
 const target = join(cache, version + '-' + process.platform + '-' + process.arch)
 

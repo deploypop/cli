@@ -25,4 +25,4 @@ npx -y skills add deploypop/skills -g -a codex claude-code -y
 - 仅对接托管服务。已有私有服务会话、需首次迁移本机数据或附件、无桌面浏览器时，使用原有交互终端流程。没有无人确认发布选项。技能不支持远程代填验证码。
 - 检查脚本可运行 `npm test`。有本地 Chrome 和可解析的 Playwright 时可运行 `node checks/agent-browser.mjs`。浏览器检查模拟邮件、API 和公网回执，不接触真实账号。
 
-独立安装的 Skill 使用其自身的锁定版本。要在终端体验本版的浏览器检查，请使用 `npx deploypop@0.5.0 status` 在已绑定的托管项目中复查。
+独立安装的 Skill 使用其自身的锁定版本。要在终端体验本版的浏览器检查，请使用 `npx deploypop@0.5.1 status` 在已绑定的托管项目中复查。

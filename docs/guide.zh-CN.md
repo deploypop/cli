@@ -69,7 +69,9 @@ node bin/deploypop.js deploy /path/to/app --local
 
 ## 更新 Go 应用及排查模块下载
 
-**托管实测范围**　2026 年 12 月 30 日用 CLI 0.5.0 将一个标准库应用更新为 Gin 应用。未启用代理时 v2 构建失败，v1 仍可访问。临时启用代理后，v3 下载了 30 个模块，在原网址通过验收。测试后已恢复配置，后续重新构建仍需确认依赖来源。
+**模块来源**　托管版构建器通过 Go 官方代理下载公开模块并校验内容，编译阶段保持断网。自建版默认读取预置目录，也可以由运维方指定模块代理。模块名和版本对代理可见，不要提交私有依赖或凭据。
+
+**CLI 0.5.1** 的 deploy、agent 和 status 会分别提示 Go 依赖、编译、产物、超时和启动问题。没有下载可能是缓存命中，也可能项目只用了标准库。仅在确实使用外部依赖时才需要排查代理。
 
 回到第一次发布时的模块根目录，沿用原来的账号和服务。先查 `npx deploypop status`，记下应用、原网址和最近验收通过的版本。应用已占用唯一的后端名额时，更新仍可复用这个名额。若提示新建应用，请先取消并检查目录绑定。
 
@@ -79,7 +81,7 @@ node bin/deploypop.js deploy /path/to/app --local
 go mod tidy
 go mod verify
 go test ./...
-npx deploypop@0.5.0 preview --runtime go --json
+npx deploypop@0.5.1 preview --runtime go --json
 ```
 
 清单应包含源码、所需资源、`go.mod`，引入第三方模块时还要有 `go.sum`。模块名称和版本会对代理可见。只使用公开依赖，不要上传凭据。自动下载模式不支持 `replace`、私有模块或 CGO。预检不会实际下载模块，标准库项目能上线也不能证明能下载 Gin。先确认[构建器已启用模块代理或已预置所需依赖](https://github.com/deploypop/server/blob/main/docs/build.md#go-modules)。
@@ -87,9 +89,9 @@ npx deploypop@0.5.0 preview --runtime go --json
 确认要公开更新时，在同一目录执行以下命令并核对目标。
 
 ```sh
-npx deploypop@0.5.0 deploy --runtime go
-npx deploypop@0.5.0 status
-npx deploypop@0.5.0 history
+npx deploypop@0.5.1 deploy --runtime go
+npx deploypop@0.5.1 status
+npx deploypop@0.5.1 history
 ```
 
 - 本次显示 `verified` 后，再从原网址检查页面与动态接口。下载和缓存命中按模块计数。
@@ -148,7 +150,7 @@ node bin/deploypop.js preview /path/to/my-web-app --json
 
 预览和上传共用同一套规则。静态站需要根目录 index.html，Vite 项目还需要 vite 依赖和 build 脚本，Node 项目需要 start 脚本。多项目仓库可直接传应用子目录，入口有歧义时给 preview 或 deploy 加 `--runtime static`、`--runtime vite`、`--runtime node` 或 `--runtime go`。已有静态产物可直接选择 dist 为根目录。
 
-CLI 0.5.0 起支持 Go 预检。用 `npx deploypop@0.5.0 preview ./service --runtime go` 在本地检查单个模块。默认入口是根目录的 `main.go`，其他入口见[运行类型说明](architecture/002-service-bindings.md)。仅在支持 Go 的服务端发布，Go 与 Node.js 共用后端名额，不提供 Go 托管数据库绑定。通过 Skill 检查时，确认其 CLI 版本至少为 0.5.0。
+CLI 0.5.0 起支持 Go 预检。用 `npx deploypop@0.5.1 preview ./service --runtime go` 在本地检查单个模块。默认入口是根目录的 `main.go`，其他入口见[运行类型说明](architecture/002-service-bindings.md)。仅在支持 Go 的服务端发布，Go 与 Node.js 共用后端名额，不提供 Go 托管数据库绑定。通过 Skill 检查时，确认其 CLI 版本至少为 0.5.0。
 
 - 读取各层 .gitignore 和 .deploypopignore。任一规则集排除的文件均不进入源码包。忽略规则不能把强制排除的文件加回来。
 - 排除依赖目录、生成目录、大多数隐藏文件、链接、常见密钥、数据库、日志和本地上传目录。检查常见凭据格式，命中会阻止上传，只报告位置和类别。仍需自行检查清单和代码内容。

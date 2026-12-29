@@ -59,9 +59,13 @@ npx deploypop deploy
 
 ## 功能更新
 
+### 排查 Go 构建失败 · [v0.5.1](https://github.com/deploypop/cli/releases/tag/v0.5.1)
+
+在原目录运行 `npx deploypop@0.5.1 status`。如果 Go 编译失败，按提示核对编译版本和入口。项目有外部依赖且下载和命中均为零时，还需核对模块来源。更新失败时原网址可能继续显示上一个成功版本。
+
 ### 在本机检查 Go 项目 · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
 
-运行 `npx deploypop@0.5.0 preview ./service --runtime go` 检查单个 Go 模块，文件不会上传。Go 服务要监听环境变量 `PORT` 指定的端口。使用 Gin 等公开依赖时要带上 `go.mod` 和 `go.sum`，确认构建器有模块代理或预置依赖。托管实测使用了临时代理，默认未开启自动下载。见[Go 原址更新与排错](guide.zh-CN.md#go-update)。
+运行 `npx deploypop@0.5.1 preview ./service --runtime go` 检查单个 Go 模块，文件不会上传。Go 服务要监听环境变量 `PORT` 指定的端口。使用 Gin 等公开依赖时要带上 `go.mod` 和 `go.sum`，确认构建器有模块代理或预置依赖。托管版构建器会向 Go 公共模块代理请求模块名和版本。自建版默认使用预置依赖。见[Go 原址更新与排错](guide.zh-CN.md#go-update)。
 
 管理员可使用[签名升级与回退命令](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md)，需要独立授权。普通应用发布权限不变。
 

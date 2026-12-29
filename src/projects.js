@@ -78,6 +78,26 @@ function validQuota(q) {
     .every(k => Number.isSafeInteger(q[k]) && q[k] >= 0)
 }
 
+function goFailure(release, runtime) {
+  if (runtime !== 'go') return
+  switch (release.error_code) {
+    case 'DEPENDENCY_FAILED':
+      return 'Go 依赖准备失败。请核对 go.mod 和 go.sum 中的公开模块及固定版本，运行 go mod verify。检查模块代理可达性，不支持私有模块或 replace。'
+    case 'BUILD_FAILED': {
+      const hint = release.downloads === 0 && release.cache_hits === 0
+        ? '下载和缓存命中均为 0。若有外部模块，请核对 go.sum 和构建机的模块代理或预置依赖。'
+        : ''
+      return 'Go 构建失败。' + hint + '请检查 Go 版本和 main.go 入口，在 CGO_ENABLED=0 下运行 go build -mod=readonly ./... 查看编译错误。'
+    }
+    case 'BUILD_TIMEOUT':
+      return 'Go 构建超时。请检查模块下载和编译耗时，先用 deploypop status 核对结果。'
+    case 'OUTPUT_INVALID':
+      return 'Go 构建产物无效。请核对 main 包和可执行入口，确认禁用 CGO 后仍可编译。'
+    case 'START_FAILED':
+      return 'Go 服务启动失败。请检查启动错误，并监听所有接口上 PORT 指定的端口。'
+  }
+}
+
 function summary(release, print, compact = false) {
   const phase = ({
     queued: '源码已校验，构建已排队，尚未上线。',
@@ -181,6 +201,10 @@ export async function project(args, io) {
       ' · 应用总数 ' + quota.apps + '/' + quota.app_limit)
   }
   async function report(result) {
+    if (cmd === 'status' && result.status === 'failed') {
+      const hint = goFailure(result, result.runtime)
+      if (hint) print(hint)
+    }
     if (origin !== managed) return summary(result, print)
     summary({ ...result, url: undefined }, print)
     const current = result.status === 'verified'
@@ -436,6 +460,8 @@ export async function project(args, io) {
         print('已绑定 SQLite 和 data/ 持久卷。仅回滚代码不会回退数据。')
       if (result.status === 'failed') {
         io.failure?.(result.error_code)
+        const goHint = goFailure(result, snap?.runtime ?? result.runtime)
+        if (goHint) throw new Notice(goHint)
         const advice = {
           MIGRATION_FAILED: '迁移或内容校验未通过，原数据保留。请核对源库和附件，勿向部分导入的库重复写入。',
           DATABASE_FAILED: '业务库未通过连接检查，请核对数据库实例、原卷及凭据绑定。不要删除原库。',

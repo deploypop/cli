@@ -60,9 +60,13 @@ When you see **可分享** (ready to share), copy the link next to it and open i
 
 ## What's new
 
+### Diagnose Go build failures · [v0.5.1](https://github.com/deploypop/cli/releases/tag/v0.5.1)
+
+Run `npx deploypop@0.5.1 status` in the original folder. For a failed Go build, check the compiler and entry point. If downloads and cache hits are both zero and the project imports external modules, check the module source too. A failed update can leave the previous version online.
+
 ### Check a Go project locally · [v0.5.0](https://github.com/deploypop/cli/releases/tag/v0.5.0)
 
-Run `npx deploypop@0.5.0 preview ./service --runtime go` to check a single Go module without uploading. Go apps must listen on the assigned `PORT`. For Gin and other public dependencies, include `go.mod` and `go.sum` and confirm the builder has a [module proxy or preloaded modules](https://github.com/deploypop/server/blob/main/docs/build.md#go-modules). A successful standard library build does not verify downloads. The hosted Gin test used a temporary proxy. Automatic module downloads are not enabled by default.
+Run `npx deploypop@0.5.1 preview ./service --runtime go` to check a single Go module without uploading. Go apps must listen on the assigned `PORT`. For Gin and other public dependencies, include `go.mod` and `go.sum` and confirm the builder has a [module proxy or preloaded modules](https://github.com/deploypop/server/blob/main/docs/build.md#go-modules). A successful standard library build does not verify downloads. The hosted build profile uses the public Go module proxy for application builds. Self-hosted installations default to preloaded dependencies. Module names and versions are visible to the proxy.
 
 To update in place, run `npx deploypop deploy --runtime go` in the original module folder. Confirm the existing app. Use `npx deploypop status` and `npx deploypop history` to distinguish a failed attempt from the live version.
 
