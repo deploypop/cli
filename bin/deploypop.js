@@ -13,6 +13,16 @@ if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   console.log('DeployPop · npx deploypop deploy  (首次验证邮箱即免费注册，上传前会列出文件供确认)')
   console.log('npx deploypop status  ·  npx deploypop --version')
   console.log(usage + '\n' + help + '\n' + projectHelp)
+  console.log('Operator rehearsal: deploypop platform prepare VERSION | deploy VERSION | check')
+  console.log("Administrator: deploypop platform live stage VERSION DIR | capture/prepare/adopt/deploy/rollback VERSION | review/inspect VERSION FILE | submit/attest VERSION SIGNATURE | preflight/check/mail-check/recover")
+} else if (args[0] === 'platform') {
+  const { platform } = await import('../src/platform.js')
+  try {
+    console.log(JSON.stringify(platform(args.slice(1), process.env.DEPLOYPOP_OPERATOR_SSH_CONFIG)))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 } else if (args[0] === 'agent') {
   const { agentCommand } = await import('../src/agent.js')
   await agentCommand(args.slice(1))

@@ -55,3 +55,15 @@ Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/mai
 托管环境的 deploy、agent、rollback 和 status 在核对当前公网版本后运行无登录 Chrome，完成后再次核对版本。未核验的旧版本不参与本次检查。自动检查只读同一应用的资源，按 1440 和 390 像素检查初始页面，跳过站外请求、表单提交和用户操作。不传递登录凭据，不输出页面原文、查询参数、控制台原文或截图。受限请求、缺少 Chrome 或超时只标记未完成，不重复上传，也不自动回滚。应用、服务、发布和部署的归属关系不变。
 
 开发者可运行 npm ci --ignore-scripts、npm test，再在已安装 Chrome 的桌面运行 node checks/site-health.mjs。浏览器检查通过不代表用户操作或业务流程已验证。已发布的 0.2.0 不包含此功能。
+
+## 管理员接管与签名升级
+
+`deploypop platform live` 专用入口只使用私有 SSH 配置中的 deploypop-release。stage 发送固定八份 ZIP，capture 与 inspect 分别取得存量版本和现场记录，review 导出原始清单。submit 与 attest 只接收独立审核端的签名。adopt 后才允许 prepare 和 deploy。新增迁移必须有兼容包签名。check 核对实际版本和入口，邮件传输与登录核销由 preflight 和 mail-check 分开报告。恢复用 recover，主动回退用 rollback 加已登记的目标版本。
+
+仍由主机保管配置、底层运行身份和恢复材料。普通 deploy 不接收管理员动作，租户资源模型不变。三机模式沿用同一组 live 动作。管理机负责接管、备份与切换，独立构建机验证签名后换版，运行机保留既有服务与卷。正式接管、升级和公网验收已通过，跨迁移回退在隔离环境验证。仓库认证及只读查询身份由主机预置，CLI 不接收这些参数。见[操作说明](https://github.com/deploypop/server/blob/main/deploy/platform/managed.md)（须使用相同源码版本）。
+
+## 管理员发布平台（隔离演练）
+
+`deploypop platform prepare VERSION` 调用受信管理机的当前构建器，返回待审核摘要。管理员独立核对并签名后，`deploypop platform deploy VERSION` 调用已有升级程序并核验本次运行结果。`deploypop platform check` 复查当前已签版本、实际角色和路由。预置源码、初版构建器、独立审批与恢复仍由运行方管理。这个入口只支持演练环境下的初次部署和相同迁移集合的更新。
+
+管理员须用 DEPLOYPOP_OPERATOR_SSH_CONFIG 指定自己的专用 SSH 配置绝对路径，权限 0600，固定目标别名 deploypop-operator。配置可执行本机命令，禁止使用项目提供的未知配置。命令只发送有限动作和版本标识，不经工作区 API，不接受连接参数、任意远端命令或租户令牌。普通 `deploypop deploy` 的权限和行为不变。

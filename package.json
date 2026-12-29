@@ -15,6 +15,7 @@
     "src/auth.js",
     "src/data.js",
     "src/migration.js",
+    "src/platform.js",
     "src/preview.js",
     "src/projects.js",
     "src/share.js",
