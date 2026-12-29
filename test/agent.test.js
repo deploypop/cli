@@ -103,6 +103,32 @@ test('new project: browser sign-in, no publication before explicit approval, ver
   assert.deepEqual(result, { status: 'verified', audit: { status: 'pass', issues: [], views: [{ width: 1440 }, { width: 390 }] }, version: 1, url: 'https://' + app_id + '.apps.deploypop.com' })
 })
 
+test('Go agent confirms the runtime and requests a backend release without storage', async t => {
+  const { run, calls, put, io, app_id } = setup(t)
+  put('go.mod', 'module example.invalid/demo\n')
+  put('main.go', 'package main\nfunc main() {}')
+  const send = io.send
+  io.send = async (origin, method, path, data, auth) => {
+    if (path === 'apps' || path === 'apps/' + app_id + '/releases') {
+      assert.equal(data.runtime, 'go')
+      assert.equal(data.sqlite_file, undefined)
+      assert.equal(data.database_engine, undefined)
+    }
+    if (method === 'PUT') assert.ok(unzipSync(data)['main.go'])
+    const response = await send(origin, method, path, data, auth)
+    if (path === 'me') response.app_quota = { static: 10, static_limit: 10, backend: 0, backend_limit: 1, apps: 10, app_limit: 11 }
+    return response
+  }
+  const result = await run(async ({ id, kind, review }, post) => {
+    assert.equal(kind, 'publish')
+    assert.equal(review.runtime, 'go')
+    assert.deepEqual(calls, ['me'])
+    await post({ id, value: 'publish' })
+  }, ['--runtime', 'go'])
+  assert.equal(result.status, 'verified')
+  assert.deepEqual(calls.slice(0, 3), ['me', 'apps', 'apps/' + app_id + '/releases'])
+})
+
 for (const mode of ['cancel', 'change', 'expire', 'wrong version']) {
   test('agent handles ' + mode + ' without false success', async t => {
     const { run, put, io, calls } = setup(t)

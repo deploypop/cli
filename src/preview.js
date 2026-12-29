@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto'
 import { dataInspector, localData, databasePlan } from './data.js'
 import ignore from 'ignore'
 import { zipSync } from 'fflate'
-
-export class PreviewError extends Error {}
+import { classify, pluginFor, PreviewError } from './plugins.js'
+export { PreviewError }
 
 const generated = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'vendor', '__pycache__', 'target'])
 export const excluded = /(?:^id_(?:rsa|ed25519|ecdsa|dsa)|credentials?|secrets?\.(?:json|ya?ml|txt|toml|ini)|^service[-_]?account|^(?:auth\.json|kubeconfig|netrc|passwords?\.txt|keystore|token\.json)$|(?:^|\.)env(?:\.|$)|\.(?:pem|crt|key|ppk|der|p8|pfx|p12|kdbx|jks|sql|dump|bak|log|zip|tar|gz|tgz|7z|rar)$)/i
@@ -30,26 +30,6 @@ function manifest(data) {
   if (!data) return {}
   try { return JSON.parse(data.toString('utf8')) }
   catch { throw new PreviewError('Cannot parse package.json.') }
-}
-
-function classify(files, pkg, selected) {
-  const vite = !!(pkg?.devDependencies?.vite || pkg?.dependencies?.vite)
-  const start = typeof pkg?.scripts?.start === 'string' && pkg.scripts.start.trim()
-  const build = typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim()
-  const html = files.includes('index.html')
-  if (selected) {
-    if ((selected === 'static' && html) || (selected === 'node' && start) ||
-        (selected === 'vite' && html && vite && build)) return selected
-    throw new PreviewError('所选类型缺少入口或运行脚本，请检查目录。')
-  }
-  if (pkg?.workspaces) throw new PreviewError('Select one app inside this workspace. 请指定应用子目录。')
-  if (vite && start) throw new PreviewError('Multiple runtime options. 请用 --runtime vite 或 --runtime node 选择。')
-  if (start) return 'node'
-  if (vite && html && build) return 'vite'
-  if (files.some(name => /^(?:Dockerfile|(?:docker-)?compose\.ya?ml|requirements\.txt|pyproject\.toml|go\.mod|pom\.xml)$/i.test(name)))
-    throw new PreviewError('Mixed runtime. 请选择子目录或指定 --runtime static。')
-  if (html && !pkg?.scripts?.build && !vite) return 'static'
-  throw new PreviewError('No supported entry point. 请指定包含 index.html、Vite 构建脚本或 Node start 的目录。')
 }
 
 // Only use bytes read from the inspected file descriptor, never reopen files to build the ZIP.
@@ -109,7 +89,7 @@ function collect(dir, selected, pack) {
       }
       if (sensitive && (item.isFile() || isDir)) inspector.entry(path, isDir)
       if (sensitive) warnings.add('Possible local data. Decide how to persist it before deployment.')
-      if (item.isSymbolicLink() && /^(?:package\.json|index\.html|Dockerfile)$/i.test(name))
+      if (item.isSymbolicLink() && /^(?:package\.json|index\.html|go\.mod|deploypop-go\.txt|Dockerfile)$/i.test(name))
         throw new PreviewError('Project entry points must be regular files.')
       let reason
       if (item.isSymbolicLink() || (!isDir && !item.isFile())) reason = '链接或特殊文件'
@@ -142,7 +122,7 @@ function collect(dir, selected, pack) {
   let runtime, files
   try {
     // Do not treat an independent test package as another production entry.
-    const pkg = manifest(entries['package.json'])
+    const pkg = manifest(entries['package.json']) ?? {}
     const start = pkg?.scripts?.start
     const tests = new Set()
     if ((!selected || selected === 'node') && typeof start === 'string' && start.trim()) {
@@ -191,7 +171,8 @@ function collect(dir, selected, pack) {
     }
     files = Object.keys(entries).sort()
     if (!selected && files.some(path => path.endsWith('/package.json'))) throw new PreviewError('Nested package.json found. 请选择应用子目录或明确 --runtime。')
-    runtime = classify(files, pkg, selected)
+    runtime = classify(files, pkg, selected, entries)
+    pluginFor(runtime).validate?.(files, omitted, warnings)
   } catch (err) {
     if (err instanceof PreviewError && (analysis.status !== 'none' || analysis.storage.length || analysis.variables.length || analysis.incomplete)) err.data = analysis
     throw err
@@ -200,11 +181,11 @@ function collect(dir, selected, pack) {
   // destination can enter the release API.
   const sqlite = analysis.storage.filter(item => item.kind === '数据库路径')
   const file = sqlite[0]?.path.match(/^data\/([A-Za-z0-9][A-Za-z0-9_-]{0,62}\.(?:db|sqlite|sqlite3))$/)?.[1]
-  if (runtime === 'node' && analysis.status === 'explicit' && analysis.engines[0].name === 'SQLite' &&
+  if (pluginFor(runtime).storage && analysis.status === 'explicit' && analysis.engines[0].name === 'SQLite' &&
       sqlite.length === 1 && file && !sqlite[0].example && files.includes(sqlite[0].file) &&
       /\.[cm]?[jt]sx?$/i.test(sqlite[0].file) && !analysis.incomplete && !files.some(path => /^data(?:\/|$)/i.test(path))) {
     analysis.sqlite_file = file
-  } else if (runtime === 'node') {
+  } else if (pluginFor(runtime).storage) {
     const engine = databasePlan(analysis, files)
     if (engine) analysis.database_engine = engine
   }

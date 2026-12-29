@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1527" viewBox="0 0 1100 1527" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1645" viewBox="0 0 1100 1645" role="img" aria-labelledby="title desc">
 <title id="title">DeployPop · 应用归属与发布记录</title>
 <desc id="desc">同一工作区里的两个工具各有独立的服务。询价工具的第二版构建失败，第一版仍为已验证版本。运行状态和日志取自已验收版本，重启不会新增发布。询价工具按服务保留 SQLite 和附件。工时工具为静态站。</desc>
-<rect width="1100" height="1527" fill="white"/>
+<rect width="1100" height="1645" fill="white"/>
 <style>
 text {font:21px 'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif; fill:#111}
 .heading {font-size:27px;font-weight:700}
@@ -54,14 +54,18 @@ rect.box,path {stroke:#111;stroke-width:2;fill:none}
 <text x="190" y="1133" class="sub">仅为有效应用路由签发证书。客户端核对公网响应中的版本和镜像摘要后给出分享链接。</text>
 <path d="M38 1162H1064"/>
 <text x="40" y="1210" class="heading">自助注册</text>
-<text x="190" y="1208" class="sub">验证邮箱 → 首次注册或登录→ 登录个人工作区 → 核对文件 → 确认公开</text>
+<text x="190" y="1208" class="sub">验证邮箱 → 首次注册或登录 → 进入个人工作区 → 核对文件 → 确认公开</text>
 <text x="190" y="1251" class="sub">有效会话免重复收信。撤销资格会吊销设备会话，原有服务与访问地址保留。</text>
 <path d="M38 1284H1064"/>
 <text x="40" y="1332" class="heading">本地验证</text>
-<text x="190" y="1330" class="sub">免费账号 → 个人工作区 → 最多 11 个应用 ID。静态目录与 Vite 共 10 个，Node.js 共 1 个。</text>
+<text x="190" y="1330" class="sub">免费账号 → 个人工作区 → 最多 11 个应用 ID。静态目录与 Vite 共 10 个，后端共 1 个。</text>
 <text x="190" y="1371" class="sub">有库与无库后端共用名额。同类更新不重复计数，跨类发布和回滚先检查目标名额。</text>
 <path d="M40 1412 H1060"/>
-<text x="40" y="1456" class="heading">平台发布</text>
-<text x="190" y="1454" class="sub">管理员 CLI → 管理机接管 → 独立构建机 → 签名审核 → 还原验证 → 切换与验收</text>
-<text x="190" y="1493" class="sub">三机接管与升级已验证，回退经隔离验证。仓库认证留在构建机，运行机只读核对。</text>
+<text x="40" y="1456" class="heading">本地验证</text>
+<text x="190" y="1454" class="sub">发布记录 → 固定插件摘要 → 匹配的构建器 → 镜像摘要 → 通过网关验证</text>
+<text x="190" y="1493" class="sub">示例　Go 更新后回滚，复用首版镜像。服务与名额保持不变，无需重新编译。</text>
+<path d="M40 1530 H1060"/>
+<text x="40" y="1574" class="heading">平台发布</text>
+<text x="190" y="1572" class="sub">管理员 CLI → 管理机接管 → 独立构建机 → 签名审核 → 还原验证 → 切换与验收</text>
+<text x="190" y="1611" class="sub">三机接管与升级已验证，回退经隔离验证。仓库认证留在构建机，运行机只读核对。</text>
 </svg>

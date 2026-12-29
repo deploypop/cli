@@ -239,3 +239,27 @@ test('a risky Node README stays local and an explicit script dependency still bl
   writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { start: 'node index.js', build: 'cat README.md' } }))
   assert.throws(() => preview(root), /已阻止上传/)
 })
+
+test('Go plugin detects the root or a selected command without executing project code', t => {
+  const mod = { 'go.mod': 'module example.invalid/app\n', 'go.sum': '' }
+  const root = project(t, { ...mod, 'main.go': 'package main' })
+  assert.equal(preview(root).runtime, 'go')
+  assert.equal(JSON.parse(run(root, 'preview', '--runtime', 'go', '--json').stdout).runtime, 'go')
+  const commands = { ...mod, 'cmd/api/main.go': '', 'cmd/gateway/main.go': '' }
+  assert.throws(() => preview(project(t, commands)), /deploypop-go/)
+  assert.equal(preview(project(t, { ...commands, 'deploypop-go.txt': 'cmd/api\r\n' })).runtime, 'go')
+  for (const entry of ['../other', 'cmd/api;echo', 'cmd/bad', 'cmd/api\ncmd/gateway', '-o', '']) {
+    assert.throws(() => preview(project(t, { ...commands, 'deploypop-go.txt': entry })), /deploypop-go/)
+  }
+  const mixed = project(t, { ...mod, 'main.go': '', 'package.json': { scripts: { start: 'exit 1' } } })
+  assert.throws(() => preview(mixed), /Multiple runtime/)
+  assert.equal(preview(mixed, 'node').runtime, 'node')
+  assert.equal(preview(mixed, 'go').runtime, 'go')
+  assert.throws(() => preview(project(t, { ...mod, 'main.go': '', 'sub/go.mod': '' })), /单个/)
+})
+
+test('Vite with a start script still needs a choice even without a build script', t => {
+  const root = project(t, { 'package.json': { scripts: { start: 'vite' }, dependencies: { vite: '*' } } })
+  assert.throws(() => preview(root), /Multiple runtime/)
+  assert.equal(preview(root, 'node').runtime, 'node')
+})

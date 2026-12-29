@@ -81,7 +81,7 @@ function display(state){
   el('#next').textContent = email ? '发送验证码' : code ? '验证邮箱' : '确认上传并公开发布'
   if (email || code) {
     title.textContent = email ? '登录 DeployPop' : '查看你的邮箱'
-    info.textContent = email ? '首次验证邮箱即免费注册。可发布 10 个静态网页和 1 个 Node.js 应用，后者可带一个数据库。上传前还会请你确认。' :
+    info.textContent = email ? '首次验证邮箱即免费注册。可发布 10 个静态网页和 1 个后端应用。仅 Node.js 可申请托管数据库。上传前还会请你确认。' :
       '请输入 8 位验证码，5 分钟内有效。' + lines.at(-1)
     input.type = email ? 'email' : 'password'
     input.placeholder = email ? '邮箱' : '8 位验证码'

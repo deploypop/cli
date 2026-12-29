@@ -1,3 +1,4 @@
+import { runtimes } from './plugins.js'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -104,8 +105,8 @@ export async function runAgent(args, io = {}) {
   try {
     const params = [...args]
     const at = params.indexOf('--runtime')
-    if ((at >= 0 && !['node', 'vite', 'static'].includes(params.splice(at, 2)[1])) ||
-        params.length > 1 || params[0]?.startsWith('-')) throw new Notice('deploypop agent [directory] [--runtime static|vite|node]')
+    if ((at >= 0 && !runtimes.includes(params.splice(at, 2)[1])) ||
+        params.length > 1 || params[0]?.startsWith('-')) throw new Notice('deploypop agent [directory] [--runtime ' + runtimes.join('|') + ']')
     const vault = io.vault ?? await keyring()
     // Never switch an existing private deployment to hosted publishing.
     const saved = credentials(vault)

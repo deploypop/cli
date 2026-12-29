@@ -51,7 +51,7 @@ export function terminal() {
 
 export const quotaMessages = new Map([
   ['static_app_limit', '静态应用名额已满（10 个，含 Vite）。可在原目录更新已有应用。'],
-  ['backend_app_limit', '后端应用名额已满（1 个）。所有 Node.js 应用共用此名额，包括无数据库、SQLite、MySQL 和 PostgreSQL 应用。'],
+  ['backend_app_limit', '后端应用名额已满（1 个）。Node.js 与 Go 共用此名额。仅 Node.js 可申请托管数据库。'],
   ['app_limit', '已创建 11 个应用。请用 deploypop list 查看，回原目录更新，或用 deploypop link --app APP_ID 绑定已有应用。']
 ])
 
@@ -111,7 +111,7 @@ function show(me, print) {
 }
 
 async function signIn(origin, ask, send, print) {
-  print('登录 ' + origin + (origin === managed ? '。首次验证邮箱即免费注册。每个账号可发布 10 个静态网页和 1 个 Node.js 应用，后者可带一个数据库。' : '。首次验证后会自动创建个人账号和工作区。'))
+  print('登录 ' + origin + (origin === managed ? '。首次验证邮箱即免费注册。每个账号可发布 10 个静态网页和 1 个后端应用。仅 Node.js 可申请托管数据库。' : '。首次验证后会自动创建个人账号和工作区。'))
   const email = (await ask('邮箱：', false, 'email')).trim()
   const secret = randomBytes(32)
   const proof = secret.toString('hex')

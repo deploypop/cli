@@ -1,3 +1,4 @@
+import { runtimes, pluginFor } from './plugins.js'
 import { auditSite, incomplete } from './health/browser.mjs'
 import { repairText } from './health/diagnostics.mjs'
 import { migration } from './migration.js'
@@ -10,8 +11,8 @@ import { managed, Notice, keyring, quotaMessages, request, runAuth, safe, termin
 import { dataSummary } from './data.js'
 import { snapshot, PreviewError } from './preview.js'
 
-export const projectHelp = `deploypop agent [directory] [--runtime static|vite|node]  (本机浏览器确认，输出 JSON)
-deploypop deploy [directory] [--runtime static|vite|node] [--empty] [--local | --api https://HOST]
+export const projectHelp = `deploypop agent [directory] [--runtime ${runtimes.join('|')}]  (本机浏览器确认，输出 JSON)
+deploypop deploy [directory] [--runtime ${runtimes.join('|')}] [--empty] [--local | --api https://HOST]
 deploypop list
 deploypop link [directory] --app APP_ID
 deploypop unlink [directory]
@@ -32,7 +33,7 @@ function parse([cmd, ...args]) {
   }
   while (args.length) {
     const arg = args.shift()
-    if (arg === '--runtime' && cmd === 'deploy' && !options.runtime && ['static', 'node', 'vite'].includes(args[0]))
+    if (arg === '--runtime' && cmd === 'deploy' && !options.runtime && runtimes.includes(args[0]))
       options.runtime = args.shift()
     else if (arg === '--empty' && cmd === 'deploy' && !options.empty) options.empty = true
     else if (arg === '--app' && cmd === 'link' && !options.app && validID(args[0])) options.app = args.shift()
@@ -176,7 +177,7 @@ export async function project(args, io) {
   const quota = validQuota(me.app_quota) ? me.app_quota : null
   if (quota && ['deploy', 'status', 'list', 'rollback'].includes(cmd)) {
     print('已用名额 · 静态（含 Vite）' + quota.static + '/' + quota.static_limit +
-      ' · 后端（含无数据库 Node.js）' + quota.backend + '/' + quota.backend_limit +
+      ' · 后端（含无数据库应用）' + quota.backend + '/' + quota.backend_limit +
       ' · 应用总数 ' + quota.apps + '/' + quota.app_limit)
   }
   async function report(result) {
@@ -300,7 +301,7 @@ export async function project(args, io) {
     // A lost creation response may already refer to the last app. Replay
     // its key. The server checks the actual release plan under a lock.
     if (!a && !state.createKey && quota) {
-      const bucket = snap.runtime === 'node' ? 'backend' : 'static'
+      const bucket = pluginFor(snap.runtime).kind === 'web' ? 'backend' : 'static'
       if (quota[bucket] >= quota[bucket + '_limit']) throw new Notice(quotaMessages.get(bucket + '_app_limit'))
       if (quota.apps >= quota.app_limit) throw new Notice(quotaMessages.get('app_limit'))
     }
@@ -329,7 +330,7 @@ export async function project(args, io) {
     io.review?.({
       name: safe(a?.name || name), updating: Boolean(a), account: safe(me.email),
       count: snap.files.length, runtime: snap.runtime, files: snap.files, skipped: snap.skipped,
-      warnings: [...(quota ? ['免费名额已用 · 静态 ' + quota.static + '/' + quota.static_limit + ' · Node.js ' + quota.backend + '/' + quota.backend_limit] : []), ...snap.warnings, ...dataSummary(snap.data).slice(1),
+      warnings: [...(quota ? ['免费名额已用 · 静态 ' + quota.static + '/' + quota.static_limit + ' · 后端 ' + quota.backend + '/' + quota.backend_limit] : []), ...snap.warnings, ...dataSummary(snap.data).slice(1),
         ...(a?.active_release_id ? ['当前有未完成的发布，请先核对任务详情。'] : [])]
     })
     if (!yes(await ask(question, false, 'publish'))) return print('已取消，未上传。')

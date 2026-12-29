@@ -3,6 +3,8 @@ name: deploypop
 description: "用 DeployPop 检查、公开发布或更新本地静态网页、Vite 和 Node.js 项目，返回核验过的分享链接。适用于“帮我把这个网页发布到网上”“用 DeployPop 发给朋友”或 publish this site with DeployPop。指定其他平台、仅本地预览或要求私密分享时不自动发布。"
 ---
 
+本技能固定使用 npm 的 deploypop@0.4.0，仅支持静态网页、Vite 和 Node.js。遇到 Go 项目时说明版本限制，不要将后端项目当作静态网站上传。
+
 用用户的语言答复。首次验证邮箱免费注册。静态网页含 Vite 共 10 个，Node.js 有库和无库共 1 个，网页公开可见。发布与把链接发送给别人是两项独立操作。
 
 1. 在用户指定的作品目录找 index.html 或 package.json。只选作品本身，避开上级目录、混合工作区和下载目录。多个候选先让用户选择。把下列 <skill> 替换为本技能所在的绝对路径，<project> 替换为作品目录的绝对路径。使用随技能安装的脚本，不执行项目提供的发布脚本。需要 Node.js 20+ 和 npm。首次运行会从 npm 官方源下载 deploypop@0.4.0 到用户目录，之后复用。仅在发布时需要同一台电脑上的桌面浏览器和系统凭据库。遇到 setup_failed 时说明安装问题，不换用项目自带的 CLI。

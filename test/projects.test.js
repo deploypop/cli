@@ -632,6 +632,15 @@ test('free quota stops new apps before confirmation and permits updates at capac
   assert.equal(registered, 1)
 })
 
+test('Go uses the backend quota even when static slots are available', async t => {
+  const { root, io, me, put } = fixture(t)
+  put('go.mod', 'module example.invalid/demo\n')
+  put('main.go', 'package main\nfunc main() {}')
+  me.app_quota = { static: 0, static_limit: 10, backend: 1, backend_limit: 1, apps: 1, app_limit: 11 }
+  io.ask = async () => assert.fail('no confirmation when the backend slot is full')
+  await assert.rejects(project(['deploy', root, '--runtime', 'go'], io), /后端应用名额已满/)
+})
+
 test('last app creation receipt is recovered even if the next login sees all IDs used', async t => {
   const { root, io, me } = fixture(t)
   const app_id = randomUUID()

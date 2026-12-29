@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { runtimes } from '../src/plugins.js'
 import { createRequire } from 'node:module'
 import { authCommand, help } from '../src/auth.js'
 import { projectCommand, projectHelp } from '../src/projects.js'
@@ -6,7 +7,7 @@ import { dataSummary } from '../src/data.js'
 import { preview } from '../src/preview.js'
 
 const args = process.argv.slice(2)
-const usage = 'Usage: deploypop [preview [directory]] [--json] [--runtime static|vite|node]\nLocal preview only. No build or upload.'
+const usage = 'Usage: deploypop [preview [directory]] [--json] [--runtime ' + runtimes.join('|') + ']\nLocal preview only. No build or upload.'
 if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   console.log(createRequire(import.meta.url)('../package.json').version)
 } else if (args.includes('--help') || args.includes('-h')) {
@@ -36,7 +37,7 @@ if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
   try {
     const at = params.indexOf('--runtime')
     const runtime = at < 0 ? undefined : params.splice(at, 2)[1]
-    if (at >= 0 && !['static', 'node', 'vite'].includes(runtime)) throw Error(usage)
+    if (at >= 0 && !runtimes.includes(runtime)) throw Error(usage)
     if (params.length > 2 || (params.length && params[0] !== 'preview') || params[1]?.startsWith('-'))
       throw Error(usage)
     const result = preview(params[1] ?? '.', runtime)

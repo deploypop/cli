@@ -17,6 +17,7 @@
     "src/migration.js",
     "src/platform.js",
     "src/preview.js",
+    "src/plugins.js",
     "src/projects.js",
     "src/share.js",
     "src/health"
