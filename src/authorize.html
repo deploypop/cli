@@ -26,7 +26,72 @@ button:hover{filter:brightness(.94)}
 button:focus-visible,input:focus-visible{outline:3px solid #124dd8;outline-offset:3px}
 a{display:block;overflow-wrap:anywhere;background:#edfaf3;color:#14583e}
 [hidden]{display:none}aside{font-size:13px;color:#706b64;text-align:center}
+/* DeployPop UI v0.2 · 在需要的容器上加 .dp-ui，主题也设置在该元素上。 */
+.dp-ui {
+  color-scheme:dark;
+  --dp-page:#080808; --dp-panel:#111; --dp-subtle:#161616;
+  --dp-hover:#1d1d1d; --dp-active:#252525;
+  --dp-line:#292929; --dp-stroke:#383838;
+  --dp-ink:#f3f3f3; --dp-inverse:#101010; --dp-quiet:#aaa; --dp-muted:#999;
+  --dp-brand:#ff6028; --dp-link:#69b3ff; --dp-focus:#529cff;
+  --dp-success:#47d998; --dp-error:#ff8480; --dp-warning:#ffc47a;
+  --dp-sans:geist,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --dp-mono:jetbrains-mono,ui-monospace,monospace;
+  --dp-title:600 24px/32px var(--dp-sans);
+  --dp-section:600 16px/24px var(--dp-sans);
+  --dp-body:400 14px/22px var(--dp-sans);
+  --dp-note:400 12px/18px var(--dp-sans);
+  --dp-code:400 12px/18px var(--dp-mono);
+  --dp-gap-1:4px; --dp-gap-2:8px; --dp-gap-3:12px; --dp-gap-4:16px;
+  --dp-gap-6:24px; --dp-gap-8:32px; --dp-gap-12:48px;
+  --dp-control:34px; --dp-form:42px; --dp-hero:46px;
+  --dp-radius:7px; --dp-radius-lg:8px; --dp-radius-panel:11px;
+  --dp-fast:140ms; --dp-reveal:190ms; --dp-select:210ms;
+}
+.dp-ui[data-theme="light"] {
+  color-scheme:light;
+  --dp-page:#fafafa; --dp-panel:#fff; --dp-subtle:#f6f6f7;
+  --dp-hover:#f1f1f2; --dp-active:#e9e9eb;
+  --dp-line:#e5e5e6; --dp-stroke:#d6d6da;
+  --dp-ink:#171717; --dp-inverse:#fff; --dp-quiet:#606063; --dp-muted:#69696b;
+  --dp-link:#0861ce; --dp-focus:#1677eb;
+  --dp-success:#0a825c; --dp-error:#be2727; --dp-warning:#854909;
+}
+@media(max-width:760px),(pointer:coarse){.dp-ui{--dp-control:44px;--dp-form:44px}}
+@media(prefers-reduced-motion:reduce){.dp-ui{--dp-fast:0ms;--dp-reveal:0ms;--dp-select:0ms}}
+.dp-ui :is(.dp-button,.dp-input,.dp-panel,.dp-status){box-sizing:border-box;max-width:100%}
+.dp-ui :is(.dp-button,.dp-input){
+  min-height:var(--dp-control);padding:6px var(--dp-gap-3);border:1px solid var(--dp-stroke);
+  border-radius:var(--dp-radius);color:var(--dp-ink);background:var(--dp-panel);
+  font:500 13px/20px var(--dp-sans);transition:background var(--dp-fast),opacity var(--dp-fast)
+}
+.dp-ui .dp-button{display:inline-flex;align-items:center;justify-content:center;gap:var(--dp-gap-2);cursor:pointer}
+.dp-ui .dp-button[data-variant="primary"]{background:var(--dp-ink);border-color:var(--dp-ink);color:var(--dp-inverse)}
+.dp-ui .dp-button[data-size="hero"]{min-height:var(--dp-hero);font-size:15px;padding-inline:18px;border-radius:var(--dp-radius-lg)}
+.dp-ui .dp-button[data-size="form"]{min-height:var(--dp-form);font-size:15px;border-radius:var(--dp-radius-lg)}
+.dp-ui .dp-button:enabled:hover{background:var(--dp-hover)}
+.dp-ui .dp-button[data-variant="primary"]:enabled:hover{background:var(--dp-ink);opacity:.87}
+.dp-ui .dp-button:enabled:active{transform:scale(.98)}
+.dp-ui .dp-button:disabled{opacity:.5;cursor:not-allowed}
+.dp-ui .dp-button[aria-busy="true"]{cursor:progress;opacity:1}
+.dp-ui .dp-button[aria-busy="true"]::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:dp-spin .8s linear infinite}
+@keyframes dp-spin{to{transform:rotate(1turn)}}
+.dp-ui .dp-input{width:100%;min-height:var(--dp-form);font:400 16px/22px var(--dp-sans)}
+.dp-ui .dp-input[aria-invalid="true"]{border-color:var(--dp-error)}
+
+body.dp-ui{background:var(--dp-page);color:var(--dp-ink);font-family:var(--dp-sans)}
+.dp-ui section{background:var(--dp-panel);border-color:var(--dp-line)}
+.dp-ui :is(aside,p,header small,summary,small){color:var(--dp-quiet)}
+.dp-ui :is(pre,#files){background:var(--dp-subtle);color:var(--dp-ink)}
+#settings{margin:0 0 20px;font:var(--dp-body);overflow-wrap:anywhere}
+#settings h2{font:var(--dp-section);margin-bottom:4px}
+#settings .entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,46%);gap:8px;padding:12px 0;border-bottom:1px solid var(--dp-line);align-items:center}
+#settings small{display:block;font:var(--dp-note)}
+#settings input{grid-column:1/-1;margin:0}
+#settings select:focus-visible{outline:2px solid var(--dp-focus);outline-offset:2px}
+@media(max-width:520px){#settings .entry{grid-template-columns:1fr}}
 </style>
+<body class="dp-ui" data-theme="light">
 <main>
 <header><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#f54a12"/><path d="M6 17 30 6 20 30l-4-10-10-3Z" fill="white"/><path d="M16 20 25 11" stroke="#f54a12" stroke-width="2"/></svg>DeployPop<small>本机授权</small></header>
 <section>
@@ -36,20 +101,61 @@ a{display:block;overflow-wrap:anywhere;background:#edfaf3;color:#14583e}
 <pre hidden id="files" tabindex="0"></pre>
 <details hidden><summary></summary><pre id="details" tabindex="0"></pre></details>
 <form hidden autocomplete="off">
-<input hidden aria-label="邮箱或验证码" required>
-<footer><button id="next" type="submit"></button><button id="resend" type="button" hidden>重发</button><button id="cancel" type="button">取消</button></footer>
+<input class="dp-input" hidden aria-label="邮箱或验证码" required>
+<div id="settings" hidden></div>
+<footer><button class="dp-button" data-variant="primary" data-size="form" id="next" type="submit"></button><button id="resend" type="button" hidden>重发</button><button class="dp-button" id="cancel" type="button">取消</button></footer>
 </form>
 <a hidden rel="noreferrer noopener" target="_blank"></a>
 </section>
 <aside>只在本页输入验证码。请勿转发授权页面或把验证码发给 AI。</aside>
 </main>
 <script>
+document.body.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 const key = location.hash.slice(1)
 history.replaceState(null,'','/')
 const el = s => document.querySelector(s)
 const form = el('form'), input = el('input'), title = el('h1'), info = el('p'), details = el('pre')
 let current, timer, running = false
+const settingsBox = el('#settings')
+function showSettings(items = []) {
+  settingsBox.replaceChildren()
+  settingsBox.hidden = !items.length
+  if (!items.length) return
+  const heading = document.createElement('h2')
+  heading.textContent = '应用配置'
+  settingsBox.append(heading, '只导入你信任的应用需要的配置。平台加密保存，应用运行时能读取这些值。跳过必要配置可能导致登录或数据读取失败。')
+  for (const {name,label,source,saved,unused} of items) {
+    const row = document.createElement('div'), title = document.createElement('span')
+    row.className = 'entry'
+    const detail = document.createElement('small')
+    title.textContent = label
+    detail.textContent = name + (unused ? ' · 本次未发现引用' : source ? ' · ' + source : ' · 本机未找到可用值')
+    title.append(detail)
+    const choice = document.createElement('select'), manual = document.createElement('input')
+    choice.className = manual.className = 'dp-input'
+    choice.required = true
+    choice.setAttribute('aria-label', name)
+    choice.add(saved ? new Option('沿用线上配置', 'keep') : new Option('请选择', ''))
+    if (source) choice.add(new Option('从本机导入', 'import'))
+    choice.add(new Option('手动填写', 'enter'))
+    choice.add(new Option(saved ? '移除线上配置' : '本次不需要', 'skip'))
+    manual.type = 'password'
+    manual.autocomplete = 'new-password'
+    manual.placeholder = '填写 ' + name
+    manual.setAttribute('aria-label', manual.placeholder)
+    manual.hidden = manual.disabled = manual.required = true
+    manual.maxLength = 4096
+    choice.onchange = () => {
+      manual.value = ''
+      manual.disabled = manual.hidden = choice.value !== 'enter'
+      if (!manual.hidden) manual.focus()
+    }
+    row.append(title, choice, manual)
+    settingsBox.append(row)
+  }
+}
 function display(state){
+  showSettings(state.kind === 'publish' ? state.review.settings : [])
   current = state
   const { kind, lines, result } = state
   form.hidden = kind === 'busy' || kind === 'done'
@@ -94,7 +200,9 @@ function display(state){
     title.textContent = review.updating ? '更新已公开的网页？' : '确认公开这个网页？'
     el('#summary').hidden = false
     el('#summary').textContent = [review.name+' · '+review.runtime, review.account, ...review.warnings].join('\n')
-    info.textContent = '任何人都能访问。请核对账号、目标和文件，移除私人照片、密钥及内部资料。'
+    info.textContent = review.settings?.length
+      ? '网址将公开。请确认应用会验证访客身份，并检查哪些配置需要带到线上。'
+      : '任何人都能访问。请核对账号、目标和文件，移除私人照片、密钥及内部资料。'
     details.textContent = lines.join('\n') + '\n' + state.question.replace(/\[y\/N\].*$/, '')
     el('#files').textContent = '将上传 ' + review.count + ' 个文件\n' + review.files.map(path => '  '+path.replace(/[\p{Cc}\p{Cf}]/gu, '�')).join('\n')
     el('summary').textContent = '查看项目路径、已排除的 '+review.skipped+' 项及发布详情'
@@ -121,7 +229,12 @@ async function step(answer = {}) {
 function answer(value, id = current?.id) {
   if (!id || id !== current?.id) return
   if (running) { setTimeout(() => answer(value, id), 40); return }
-  step({id, value})
+  const settings = value === 'publish' ? Array.from(settingsBox.querySelectorAll('.entry'), row => {
+    const mode = row.querySelector('select').value
+    return { mode, value: mode === 'enter' ? row.querySelector('input').value : undefined }
+  }) : undefined
+  step({id, value, settings})
+  settingsBox.replaceChildren()
   input.value = ''
   form.hidden = true
 }

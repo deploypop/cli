@@ -42,24 +42,28 @@ async function browser(open, limit) {
     if (req.method !== 'POST' || req.url !== '/step' || req.headers.origin !== origin ||
         req.headers['x-deploypop'] !== key || req.headers['content-type'] !== 'application/json') return fail(403)
     try {
-      let body = ''
+      const chunks = []
+      let size = 0
       for await (const chunk of req) {
-        body += chunk
-        if (body.length > 2048) return fail(413)
+        chunks.push(chunk)
+        size += chunk.length
+        if (size > (state.kind === 'publish' ? 65536 : 2048)) return fail(413)
       }
-      const { id, value } = JSON.parse(body)
+      const { id, value, settings } = JSON.parse(Buffer.concat(chunks).toString())
       if (id !== undefined) {
         if (!pending || id !== state.id) return fail(409)
         if (value !== null && (typeof value !== 'string' ||
             (state.kind === 'publish' && value !== 'publish') ||
             (state.kind === 'code' && !/^(?:[0-9]{8}|r)$/.test(value)) ||
             (state.kind === 'email' && !/^[^\s@]+@[^\s@]+$/.test(value)))) return fail(400)
+        if (value === 'publish' && state.review?.settings?.length &&
+            (!Array.isArray(settings) || settings.length !== state.review.settings.length)) return fail(400)
         const task = pending
         pending = undefined
         const publish = state.kind === 'publish'
         state = { kind: 'busy', publishing: publish && value !== null }
         if (value === null) task.reject(cancelled)
-        else task.resolve(publish ? 'y' : value)
+        else task.resolve(publish ? { settings } : value)
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(state), finish)
@@ -100,7 +104,7 @@ async function browser(open, limit) {
 }
 
 export async function runAgent(args, io = {}) {
-  let ui, verified, failure, result, review
+  let selections, ui, verified, failure, result, review
   const lines = []
   try {
     const params = [...args]
@@ -113,6 +117,7 @@ export async function runAgent(args, io = {}) {
     if (saved && saved.origin !== managed) throw new Notice('当前会话使用其他服务。AI 发布仅支持 DeployPop 托管服务，请使用原服务的终端流程。')
     await project(['deploy', ...args, '--api', managed], {
       ...io, vault, print: line => lines.push(safe(line)),
+      chooseSettings: () => selections,
       review: value => { review = value },
       verified: value => { verified = value },
       failure: code => { if (/^[A-Z_]{1,60}$/.test(code)) failure = code },
@@ -120,7 +125,10 @@ export async function runAgent(args, io = {}) {
         if (!['email','code','publish'].includes(kind))
           throw new Notice('本项目需要单独确认数据迁移。请在终端核对数据和附件后发布。')
         ui ??= await browser(io.open ?? launch, io.timeout ?? 5 * 60 * 1000)
-        return ui.ask(kind, question, lines, review)
+        const response = await ui.ask(kind, question, lines, review)
+        if (kind !== 'publish') return response
+        selections = response.settings
+        return 'y'
       }
     })
     if (!verified) result = { status: 'unverified', message: '请查询发布状态，暂时不要分享。' }

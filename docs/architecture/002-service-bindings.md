@@ -71,3 +71,7 @@ Go 后端的[数据库集成测试](https://github.com/deploypop/server/blob/mai
 `deploypop platform prepare VERSION` 调用受信管理机的当前构建器，返回待审核摘要。管理员独立核对并签名后，`deploypop platform deploy VERSION` 调用已有升级程序并核验本次运行结果。`deploypop platform check` 复查当前已签版本、实际角色和路由。预置源码、初版构建器、独立审批与恢复仍由运行方管理。这个入口只支持演练环境下的初次部署和相同迁移集合的更新。
 
 管理员须用 DEPLOYPOP_OPERATOR_SSH_CONFIG 指定自己的专用 SSH 配置绝对路径，权限 0600，固定目标别名 deploypop-operator。配置可执行本机命令，禁止使用项目提供的未知配置。命令只发送有限动作和版本标识，不经工作区 API，不接受连接参数、任意远端命令或租户令牌。普通 `deploypop deploy` 的权限和行为不变。
+
+## 2026-12-31 · 应用配置和公网接口（隔离验证）
+
+应用与服务归属不变。配置按服务和发布版本加密保存，只有已验收版本提供下一次更新的默认项。源码与构建任务不携带配置。明确选择保留、替换或移除，回滚沿用当前值。应用网络仍为内部网络，通过独立的 HTTPS 出口请求公开接口。尚未在托管环境启用。详见[操作与限制](../agent.zh-CN.md)。

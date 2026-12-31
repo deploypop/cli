@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { dataInspector, localData, databasePlan } from './data.js'
 import ignore from 'ignore'
 import { zipSync } from 'fflate'
+import { inspectSettings } from './settings.js'
 import { classify, pluginFor, PreviewError } from './plugins.js'
 export { PreviewError }
 
@@ -59,7 +60,7 @@ function collect(dir, selected, pack) {
   const root = realpathSync(dir)
   if (!lstatSync(root).isDirectory()) throw new PreviewError('Choose a directory.')
   const omitted = [], warnings = new Set(), names = new Set()
-  const inspector = dataInspector()
+  const inspector = dataInspector(), envFiles = new Map()
   const entries = Object.create(null)
   let bytes = 0, inspected = 0, visited = 0
   function walk(prefix, depth, rules) {
@@ -85,7 +86,11 @@ function collect(dir, selected, pack) {
       if (item.isFile() && /^\.env(?:\.|$)/i.test(name) && !active.some(r => r.privacy && ignored(r))) {
         const target = join(current, name)
         const st = lstatSync(target)
-        if (st.nlink === 1 && st.size <= 65536) inspector.inspect(path, read(target, 65536))
+        if (st.nlink === 1 && st.size <= 65536) {
+          const bytes = read(target, 65536)
+          inspector.inspect(path, bytes)
+          if (/^\.env(?:\.production)?(?:\.local)?$/.test(path)) envFiles.set(path, bytes.toString())
+        }
       }
       if (sensitive && (item.isFile() || isDir)) inspector.entry(path, isDir)
       if (sensitive) warnings.add('Possible local data. Decide how to persist it before deployment.')
@@ -193,6 +198,7 @@ function collect(dir, selected, pack) {
   for (const issue of diagnostics) warnings.add(issueText(issue))
   const report = { root, runtime, files, bytes, skipped: omitted.length, omitted, warnings: [...warnings], data: analysis }
   if (diagnostics.length) Object.assign(report, { diagnostics, repair: repairText(diagnostics) })
+  inspectSettings(entries, envFiles, runtime, report)
   if (!pack) return report
   const sorted = Object.create(null)
   for (const path of files) sorted[path] = entries[path]

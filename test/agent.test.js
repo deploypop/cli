@@ -54,6 +54,7 @@ function setup(t, login = false) {
         return { ...me, token }
       }
       assert.equal(auth, token)
+      if (path === 'runtime-config') return {runtime_import:true}
       if (path === 'me') return me
       if (path === 'apps') return { app_id }
       if (path === 'apps/' + app_id + '/releases') return { ...release, source_sha256: data.source_sha256 }
@@ -232,4 +233,66 @@ test('Go failures keep the server code and avoid npm instructions even if the re
     assert.equal(calls.filter(path => path.endsWith('/source')).length, 1)
     assert.equal(result.url, undefined)
   }
+})
+
+test('runtime import is an explicit selection, never part of source or browser state', async t => {
+  const { put, run, io, calls } = setup(t)
+  put('package.json', JSON.stringify({ scripts: { start: 'node server.js' } }))
+  put('server.js', 'console.log(Boolean(process.env.YES_API_TOKEN && process.env.LOGIN_PASSWORD))')
+  put('.env.local', 'YES_API_TOKEN=local-example\nUNUSED=not-chosen')
+  const send = io.send
+  io.send = async (...args) => {
+    const [,method,path,data] = args
+    const response = await send(...args)
+    if (path.endsWith('/releases')) {
+      assert.equal(data.runtime_config.set.YES_API_TOKEN, 'local-example')
+      assert.equal(data.runtime_config.set.LOGIN_PASSWORD, 'manual-example')
+      assert.equal(Object.keys(data.runtime_config.set).length, 2)
+      response.runtime_configured = true
+    }
+    if (method === 'PUT') assert.ok(!('.env.local' in unzipSync(data)))
+    return response
+  }
+  const result = await run(async (state, post) => {
+    assert.deepEqual(calls, ['me'])
+    assert.doesNotMatch(JSON.stringify(state), /local-example|not-chosen|UNUSED/)
+    assert.equal(state.review.settings.length, 2)
+    assert.equal((await post({ id: state.id, value: 'publish' })).status, 400)
+    await post({ id: state.id, value: 'publish', settings: [{mode:'import'}, {mode:'enter', value:'manual-example'}] })
+  }, ['--runtime','node'])
+  assert.equal(result.status, 'verified', result.message)
+  assert.doesNotMatch(JSON.stringify(result), /local-example|manual-example/)
+})
+
+test('changed config aborts before app creation', async t => {
+  const { put, run, calls } = setup(t)
+  put('package.json', JSON.stringify({ scripts: {start: 'node app.js'} }))
+  put('app.js', 'const { LOGIN_PASSWORD } = process.env')
+  put('.env.local', 'LOGIN_PASSWORD=demo-A')
+  const result = await run(async ({id}, post) => {
+    put('.env.local', 'LOGIN_PASSWORD=demo-B')
+    await post({id,value:'publish',settings:[{mode:'import'}]})
+  }, ['--runtime','node'])
+  assert.match(result.message, /配置已变化/)
+  assert.deepEqual(calls, ['me'])
+})
+
+test('older services receive neither settings nor source', async t => {
+  const { put, run, io, calls } = setup(t)
+  put('package.json', JSON.stringify({ scripts: {start: 'node app.js'} }))
+  put('app.js', 'const token = process.env.YES_TOKEN')
+  put('.env.local', 'YES_TOKEN=test-only')
+  const original = io.send
+  io.send = async (...args) => {
+    if (args[2] === 'runtime-config') {
+      assert.equal(args[3], undefined)
+      throw Object.assign(new Error(), {status:404})
+    }
+    return original(...args)
+  }
+  const result = await run(async ({id},post) => {
+    await post({id,value:'publish',settings:[{mode:'import'}]})
+  }, ['--runtime','node'])
+  assert.match(result.message,/源码和配置都未上传/)
+  assert.deepEqual(calls, ['me'])
 })

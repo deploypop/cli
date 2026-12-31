@@ -48,6 +48,7 @@ if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
       for (const file of result.files) console.log('  ' + JSON.stringify(file))
       for (const skip of result.omitted) console.log('  - ' + JSON.stringify(skip.path), skip.reason)
       console.log(result.files.length, 'files,', result.bytes, 'bytes,', result.skipped, 'entries skipped.')
+      for (const item of result.settings || []) console.log(item.label, item.name, item.source || '本机未找到可导入值')
       for (const warning of result.warnings) console.log('Review:', warning)
       for (const line of dataSummary(result.data)) console.log(line)
       console.log('No build or upload. Review files for secrets before sharing.')

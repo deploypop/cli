@@ -7,25 +7,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { runAgent } from '../src/agent.js'
-const { chromium } = createRequire(import.meta.url)('playwright')
+const { chromium } = createRequire(import.meta.url)('playwright-core')
 const browser = await chromium.launch({ channel: 'chrome' })
 const base = mkdtempSync(join(tmpdir(), 'pop-ui-'))
 try {
-  for (const [runtime, width] of [['static', 1280], ['vite', 390], ['node', 320]]) {
-    const page = await browser.newPage({ viewport: { width, height: 850 } })
+  for (const [runtime, width] of [['static', 1280], ['vite', 390], ['node', 320], ['node', 390], ['node', 520], ['node', 521], ['node', 1280], ['node', 1600]]) {
+    const page = await browser.newPage({ viewport: { width, height: width === 1280 ? 720 : 850 }, colorScheme: [390,521,1600].includes(width) ? 'dark' : 'light' })
     page.setDefaultTimeout(5000)
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
       ? route.continue() : route.abort())
-    const root = join(base, 'demo-' + runtime)
+    const root = join(base, 'demo-' + runtime + width)
     mkdirSync(root)
     writeFileSync(join(root, '.env'), 'DUMMY=1')
     if (runtime !== 'node') writeFileSync(join(root, 'index.html'), '<h1>Demo</h1>')
     if (runtime === 'vite') writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: {build:'vite build'}, devDependencies: { vite:'*' } }))
     if (runtime === 'node') {
       writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: {start:'node app.js'} }))
-      writeFileSync(join(root, 'app.js'), "console.log('demo')")
+      writeFileSync(join(root, 'app.js'), "console.log(!!(process.env.YES_TOKEN && process.env.SESSION_SECRET))")
+      writeFileSync(join(root, '.env.local'), 'YES_TOKEN=fixture-value')
     }
     const app_id = randomUUID(), release_id = randomUUID()
     const me = { user_id: randomUUID(), workspace_id: randomUUID(), email: 'creator@example.invalid' }
@@ -40,12 +41,17 @@ try {
           assert.equal(data.code, '12345678')
           return { ...me, token: randomUUID() + '.' + 'a'.repeat(64) }
         }
+        if (path === 'runtime-config') return {runtime_import:true}
         if (path === 'me') return me
         if (path === 'apps') return { app_id }
-        if (path === 'apps/' + app_id) return { app_id, verified_release_id: release_id, name: 'demo-' + runtime }
+        if (path === 'apps/' + app_id) return { app_id, runtime_names: runtime === 'node' ? ['YES_TOKEN','SESSION_SECRET'] : [], verified_release_id: release_id, name: 'demo-' + runtime }
         if (path === 'apps/' + app_id + '/releases') {
           assert.equal(data.runtime, runtime)
-          binding = { app_id, release_id, ordinal: 1, source_sha256: data.source_sha256, publisher_enabled: true }
+          if (runtime === 'node') {
+            assert.equal(data.runtime_config.set.YES_TOKEN,'fixture-value')
+            assert.equal(data.runtime_config.set.SESSION_SECRET,'test-only')
+          }
+          binding = { app_id, runtime_configured: runtime === 'node', release_id, ordinal: 1, source_sha256: data.source_sha256, publisher_enabled: true }
           return { ...binding, status: 'waiting_upload' }
         }
         if (path === 'releases/' + release_id + '/source') {
@@ -75,7 +81,16 @@ try {
       assert.ok((await page.innerText('h1')).includes(first ? '确认公开' : '更新'))
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert.equal(upload, first ? 0 : 1)
-      if (process.env.SHOT_DIR && first) await page.screenshot({ path: join(process.env.SHOT_DIR, runtime + '.png') })
+      if (runtime === 'node') {
+        assert.ok(!(await page.content()).includes('fixture-value'))
+        if (first) {
+          await page.focus('[aria-label="YES_TOKEN"]')
+          await page.selectOption('[aria-label="YES_TOKEN"]','import')
+          await page.selectOption('[aria-label="SESSION_SECRET"]','enter')
+          await page.fill('input[aria-label="填写 SESSION_SECRET"]','test-only')
+        } else assert.equal(await page.inputValue('[aria-label="YES_TOKEN"]'),'keep')
+      }
+      if (process.env.SHOT_DIR && first) await page.screenshot({ fullPage:true, path: join(process.env.SHOT_DIR, runtime + width + '.png') })
       await page.click(first ? '#next' : '#cancel')
       const result = await operation
       assert.equal(result.status, first ? 'verified' : 'cancelled')

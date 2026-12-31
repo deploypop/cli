@@ -20,6 +20,7 @@
     "src/plugins.js",
     "src/projects.js",
     "src/share.js",
+    "src/settings.js",
     "src/health"
   ],
   "publishConfig": {

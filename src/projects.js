@@ -1,3 +1,4 @@
+import { choices, plan, promptSettings } from './settings.js'
 import { runtimes, pluginFor } from './plugins.js'
 import { auditSite, incomplete } from './health/browser.mjs'
 import { repairText } from './health/diagnostics.mjs'
@@ -351,7 +352,14 @@ export async function project(args, io) {
     const question = transfer ? '确认向上述服务上传源码及迁移包？上线后应用可读取这些数据 [y/N] ' : snap.data.status === 'ambiguous'
       ? '数据库类型有歧义，平台不会自动选择。确认按清单上传并继续发布？[y/N] '
       : '确认上传以上文件？[y/N] '
+    const settings = choices(snap, a)
+    let answers
+    if (settings.length && !io.chooseSettings) {
+      print('配置将单独传给运行中的应用。请只向可信应用提供必要的凭证，不要把密码发给 AI。')
+      answers = await promptSettings(settings, ask)
+    }
     io.review?.({
+      settings,
       name: safe(a?.name || name), updating: Boolean(a), account: safe(me.email),
       count: snap.files.length, runtime: snap.runtime, files: snap.files, skipped: snap.skipped,
       warnings: [...(quota ? ['免费名额已用 · 静态 ' + quota.static + '/' + quota.static_limit + ' · 后端 ' + quota.backend + '/' + quota.backend_limit] : []), ...snap.warnings, ...dataSummary(snap.data).slice(1),
@@ -361,6 +369,15 @@ export async function project(args, io) {
     const check = snapshot(root, runtime)
     if (check.digest !== snap.digest || check.runtime !== snap.runtime || JSON.stringify(check.data) !== JSON.stringify(snap.data))
       throw new Notice('确认期间项目文件发生变化，请重新预览。')
+    const config = plan(settings, io.chooseSettings?.() ?? answers, snap, check, a)
+    if (config && !origin.startsWith('https://') && !origin.startsWith('http://127.0.0.1:'))
+      throw new Notice('应用配置需要安全连接。')
+    if (config) {
+      let supported
+      try { supported = (await call('GET','runtime-config')).runtime_import === true }
+      catch (err) { if (err.status !== 404) throw err }
+      if (!supported) throw new Notice('当前服务还不能保存应用配置，已暂停发布。源码和配置都未上传。请保留登录和数据功能，不要将密钥写进网页。')
+    }
     if (!a) {
       if (!state.createKey) {
         state.createKey = randomUUID()
@@ -392,12 +409,14 @@ export async function project(args, io) {
     let result
     try {
       result = await call('POST', 'apps/' + a.app_id + '/releases', {
+        ...(config ? { runtime_config: config } : {}),
         ...(transfer ? { migration_sha256: transfer.digest } : {}),
         ...(snap.data.database_engine ? { database_engine: snap.data.database_engine } : {}),
         ...(snap.data.sqlite_file ? { sqlite_file: snap.data.sqlite_file } : {}),
         runtime: snap.runtime, source_sha256: snap.digest, size_bytes: snap.zip.length,
         replace_release_id: pending.replace
       }, pending.key)
+      if (config && !result.runtime_configured) throw new Notice('当前服务尚未确认应用配置，已停止上传源码。')
       if (result.sqlite_file !== snap.data.sqlite_file || result.database_engine !== snap.data.database_engine) throw new Notice('服务端未确认数据绑定，请核对平台版本和应用。未上传源码。')
       if (!validID(result.release_id) || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('发布目标或内容不一致，已停止。')
