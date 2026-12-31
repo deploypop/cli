@@ -59,6 +59,10 @@ npx deploypop deploy
 
 ## 功能更新
 
+### 保留登录和第三方接口 · [v0.6.0](https://github.com/deploypop/cli/releases/tag/v0.6.0)
+
+先运行 `npx deploypop@0.6.0 preview` 查看 Node.js 或 Go 服务用到的配置。发布时勾选需要带到线上的项目，配置文件留在电脑上。支持代理的客户端可访问 443 端口上的公网 HTTPS 接口。应用仍需自己保护页面和数据接口。发布后请试一次登录，再刷新数据。
+
 ### 排查 Go 构建失败 · [v0.5.1](https://github.com/deploypop/cli/releases/tag/v0.5.1)
 
 在原目录运行 `npx deploypop@0.5.1 status`。如果 Go 编译失败，按提示核对编译版本和入口。项目有外部依赖且下载和命中均为零时，还需核对模块来源。更新失败时原网址可能继续显示上一个成功版本。

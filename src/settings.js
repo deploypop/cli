@@ -31,7 +31,9 @@ export function inspectSettings(entries, envFiles, runtime, report) {
         throw new PreviewError('网页可能把 ' + name + ' 发送到浏览器。请让 AI 把带密钥的请求移到服务端，再发布。')
       if (!client && !reserved.test(name)) refs.add(name)
     }
-    for (const m of text.matchAll(/\b(?:process\.env\??\.|process\.env\[['"]|import\.meta\.env\.|os\.(?:Getenv|LookupEnv)\(\s*["'])([A-Z_][A-Z0-9_]*)\b/g)) add(m[1])
+    for (const m of text.matchAll(/\b(?:process\.env\??\.|import\.meta\.env\.)([A-Z_][A-Z0-9_]*)(?![\w$])/g)) add(m[1])
+    for (const m of text.matchAll(/\bprocess\.env(?:\?\.)?\[\s*(['"])([A-Z_][A-Z0-9_]*)\1\s*\]/g)) add(m[2])
+    for (const m of text.matchAll(/\bos\.(?:Getenv|LookupEnv)\(\s*"([A-Z_][A-Z0-9_]*)"\s*\)/g)) add(m[1])
     for (const m of text.matchAll(/\b(?:const|let|var)\s*\{([^{}]{1,512})\}\s*=\s*process\.env/g))
       for (const field of m[1].split(',')) add(field.trim().split(/[\s:=]/)[0])
   }

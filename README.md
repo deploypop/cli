@@ -60,6 +60,10 @@ When you see **可分享** (ready to share), copy the link next to it and open i
 
 ## What's new
 
+### Keep sign-in and API access · [v0.6.0](https://github.com/deploypop/cli/releases/tag/v0.6.0)
+
+Run `npx deploypop@0.6.0 preview` to check which settings your Node.js or Go server uses. When you publish, select the values to import. The environment file stays on your computer. Compatible HTTP clients can reach public HTTPS services on port 443. Your app must enforce sign-in on protected routes. After publishing, test both sign-in and a live data request.
+
 ### Diagnose Go build failures · [v0.5.1](https://github.com/deploypop/cli/releases/tag/v0.5.1)
 
 Run `npx deploypop@0.5.1 status` in the original folder. For a failed Go build, check the compiler and entry point. If downloads and cache hits are both zero and the project imports external modules, check the module source too. A failed update can leave the previous version online.

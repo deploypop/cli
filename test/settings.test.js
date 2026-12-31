@@ -20,3 +20,10 @@ test('Go config, production precedence, exact values, reuse and deletion', () =>
 test('public secret references are blocked', () => {
   for (const runtime of ['node','vite']) assert.throws(() => inspectSettings({'app.js':'import.meta.env.VITE_API_KEY'},new Map(),runtime,{}), /浏览器/)
 })
+
+test('only literal settings are imported, never prefixes of computed names', () => {
+  const report = { warnings: [] }
+  inspectSettings({'app.js':`process.env['UN'+'USED']; process.env?.[ "LOGIN_PASSWORD" ]; process.env.HALF$NAME; process.env['FULL']`,
+    'main.go':'os.Getenv("PREFIX"+suffix); os.LookupEnv("READY")'}, new Map(), 'node', report)
+  assert.deepEqual(report.settings.map(s => s.name), ['LOGIN_PASSWORD','FULL','READY'])
+})
