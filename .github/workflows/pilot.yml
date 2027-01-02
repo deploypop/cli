@@ -5,7 +5,7 @@ on:
       mode:
         type: choice
         required: true
-        options: [native, migration, browser]
+        options: [native, package, migration, browser]
       site:
         description: Public synthetic app UUID only (browser)
         type: string
@@ -37,6 +37,8 @@ jobs:
           ref: refs/tags/v0.7.0
           path: candidate
       - run: node checks/pilot.mjs
+      - if: inputs.mode == 'package'
+        run: node checks/pilot-package.mjs
       - if: inputs.mode == 'migration'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
