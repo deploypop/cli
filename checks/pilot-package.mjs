@@ -11,7 +11,7 @@ try {
   for(const version of ['0.6.0','0.7.0']){
     const folder=join(root,'.deploypop','skill-cli',version+'-install')
     mkdirSync(folder,{recursive:true})
-    const args=['install','--ignore-scripts','--no-fund','--no-audit','--registry=https://registry.npmjs.org/',
+    const args=['install','--prefix','.','--ignore-scripts','--no-fund','--no-audit','--registry=https://registry.npmjs.org/',
       version==='0.6.0'?'deploypop@0.6.0':'https://codeload.github.com/deploypop/cli/tar.gz/refs/tags/v0.7.0']
     if(process.platform==='win32')execFileSync('cmd.exe',['/d','/c','npm.cmd',...args],{cwd:folder})
     else execFileSync('npm',args,{cwd:folder})
@@ -19,7 +19,9 @@ try {
     assert.equal(JSON.parse(readFileSync(join(pkg,'package.json'))).version,version)
     if(version==='0.7.0'){
       for(const name of ['projects.js','native.js','native.pub']){
-        assert.deepEqual(readFileSync(join(pkg,'src',name)),readFileSync(join('candidate','src',name)))
+        // Compare git blobs directly. Windows checkout may translate LF to CRLF.
+        const expected=execFileSync('git',['-C','candidate','show','HEAD:src/'+name])
+        assert.ok(expected.equals(readFileSync(join(pkg,'src',name))),name+' differs from tag')
       }
     }
   }
