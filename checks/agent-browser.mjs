@@ -57,6 +57,7 @@ try {
         if (path === 'releases/' + release_id + '/source') {
           assert.equal(createHash('sha256').update(data).digest('hex'), binding.source_sha256)
           upload++
+          if (runtime === 'static') await page.getByText(/正在上传或核对收件回执/).waitFor()
           return { ...binding, status: 'verified', verified_release_id: release_id, image_digest: 'image',
             url: 'https://' + app_id + '.apps.deploypop.com' }
         }

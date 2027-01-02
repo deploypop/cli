@@ -108,6 +108,91 @@ test('retry creation, reconcile lost PUT, update bound target, guard identity an
   assert.deepEqual(readdirSync(io.dir), [])
 })
 
+test('reopening after lost polls follows the accepted release, even if it finished meanwhile', async t => {
+  const { root, io, me } = fixture(t)
+  const a = { app_id: randomUUID(), name: 'example' }
+  let release, offline = true, registrations = 0, uploads = 0, approvals = 0
+  io.ask = async () => { approvals++; return 'y' }
+  io.wait = async () => {}
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps' || path === 'apps/' + a.app_id) return a
+    if (path === 'apps/' + a.app_id + '/releases') {
+      registrations++
+      return release = { ...body, app_id: a.app_id, release_id: randomUUID(), ordinal: 1, status: 'waiting_upload' }
+    }
+    if (method === 'PUT') {
+      uploads++
+      a.active_release_id = a.latest_release_id = release.release_id
+      release.status = a.active_status = 'queued'
+      return { ...release, publisher_enabled: true }
+    }
+    assert.equal(path, 'releases/' + release.release_id)
+    if (offline) throw Object.assign(Error('lost poll'), { retryable: true })
+    return { ...release, publisher_enabled: true, status: 'verified', verified_release_id: release.release_id,
+      image_digest: 'image', url: 'https://example.invalid' }
+  }
+  await assert.rejects(project(['deploy', root], io), /不需要重复上传/)
+  const {spawnSync} = await import('node:child_process')
+  const exited = spawnSync(process.execPath, ['-e', ''])
+  writeFileSync(join(io.dir, readdirSync(io.dir)[0]) + '.lock', String(exited.pid))
+  offline = false
+  delete a.active_release_id
+  a.verified_release_id = release.release_id
+  await project(['deploy', root], io)
+  assert.deepEqual([registrations, uploads, approvals], [1, 1, 1])
+})
+
+test('concurrent submission and poll timeout only follow one accepted version', async t => {
+  const { root, io, me } = fixture(t)
+  const app = { app_id: randomUUID() }
+  let release, count = 0, puts = 0, approvals = 0
+  const now = Date.now()
+  let elapsed = 0
+  t.mock.method(Date, 'now', () => now + elapsed)
+  io.wait = async () => { elapsed += 15 * 60 * 1000 }
+  io.ask = async () => { approvals++; return 'y' }
+  io.send = async (_, method, path, body) => {
+    if (path === 'me') return me
+    if (path === 'apps' || path === 'apps/' + app.app_id) return app
+    if (method === 'POST') {
+      count++
+      return release = { ...body, app_id: app.app_id, release_id: randomUUID(), ordinal: 1,
+        status: 'waiting_upload', publisher_enabled: true }
+    }
+    if (method === 'PUT') {
+      puts++
+      await assert.rejects(project(['deploy', root], io), /正在进行另一操作/)
+      app.latest_release_id = app.active_release_id = release.release_id
+      app.active_status = release.status = 'queued'
+    } else assert.equal(path, 'releases/' + release.release_id)
+    return release
+  }
+  for (let n = 0; n < 2; n++)
+    await assert.rejects(project(['deploy', root], io), { checkStatus: true })
+  assert.deepEqual([approvals, count, puts], [1, 1, 1])
+})
+
+test('the same ZIP linked to a new app cannot reuse an old receipt', async t => {
+  const { root, io, me } = fixture(t)
+  const first = randomUUID(), second = randomUUID(), targets = [], keys = new Set()
+  io.send = async (_, method, path, body, token, key) => {
+    if (path === 'me') return me
+    if (path === 'apps') return { app_id: first }
+    if (path === 'apps/' + second) return { app_id: second }
+    assert.equal(method, 'POST')
+    const app_id = path.split('/')[1]
+    targets.push(app_id)
+    keys.add(key)
+    return { ...body, app_id, release_id: randomUUID(), status: 'queued' }
+  }
+  await project(['deploy', root], io)
+  await project(['link', root, '--app', second], io)
+  await project(['deploy', root], io)
+  assert.deepEqual(targets, [first, second])
+  assert.equal(keys.size, 2)
+})
+
 test('restart after a lost registration response reuses the persisted request key', async t => {
   const { root, io, me } = fixture(t)
   const app_id = randomUUID()
@@ -224,8 +309,10 @@ test('status distinguishes a failed update from current health and logs use only
     assert.equal(method, 'GET')
     if (path === 'me') return me
     if (path === 'apps/' + app) return { app_id: app, name: 'quote', latest_release_id: latest, verified_release_id: current }
-    if (path === 'releases/' + latest) return { release_id: latest, ordinal: 2, status: 'failed', error_code: 'BUILD_FAILED' }
-    if (path === 'apps/' + app + '/runtime') return { state, ordinal: 1, reason: 'PROCESS_EXIT_42' }
+    if (path === 'releases/' + latest) return { release_id: latest, ordinal: 5, status: 'failed', error_code: 'BUILD_FAILED',
+      verified_release_id: current, verified_ordinal: 4, url: 'https://example.invalid' }
+    if (path === 'apps/' + app + '/runtime') return { state, ordinal: 4, reason: 'PROCESS_EXIT_42',
+      observed_at: state === 'running' ? new Date().toISOString() : undefined }
     assert.equal(path, 'apps/' + app + '/logs')
     return { state, ordinal: 1, reason: 'PROCESS_EXIT_42', recovered_at: '2026-01-01T12:00:00Z',
       logs_at: '2026-01-01T12:00:00Z', lines: ['hello\r\nworld\u202e'] }
@@ -233,10 +320,14 @@ test('status distinguishes a failed update from current health and logs use only
   await assert.rejects(project(['logs', root], io), /还没有绑定/)
   await project(['link', root, '--app', app], io)
   await project(['status', root], io)
-  assert.ok(output.some(s => s.includes('v2 · 发布失败')))
-  assert.ok(output.some(s => s.includes('运行状态 v1') && s.includes('无法确认在线状态')))
+  assert.ok(output.some(s => s.includes('v5 · 发布失败')))
+  assert.ok(output.some(s => s.includes('最近验收通过 v4')))
+  assert.ok(output.some(s => s.includes('运行状态 v4') && s.includes('无法确认在线状态')))
   assert.ok(output.some(s => s.includes('退出码 42')))
   state = 'running'
+  await project(['status', root], io)
+  assert.ok(output.some(s => s.includes('运行状态 v4 · 在线')))
+  assert.ok(!output.some(s => s.includes('运行状态 v5') || s.includes('可分享')))
   await project(['logs', root], io)
   assert.ok(output.some(s => s.includes('恢复确认')))
   assert.equal(output.at(-1), '  │ helloworld')
@@ -417,6 +508,7 @@ test('first deployment separates SQLite snapshot and attachments from build inpu
       assert.equal(!!body.migration_sha256, !sources)
       return release = { ...body, publisher_enabled: true, release_id: randomUUID(), app_id, status: 'waiting_upload' }
     }
+    if (method === 'GET' && path === 'releases/' + release.release_id) return { ...release, migration_received: true }
     assert.equal(method, 'PUT')
     if (path.endsWith('/migration')) {
       const packet = JSON.parse(body)
@@ -424,7 +516,7 @@ test('first deployment separates SQLite snapshot and attachments from build inpu
       assert.equal(packet.files[0].bytes, 'AAj/')
       assert.equal(Buffer.from(packet.database, 'base64').subarray(0, 6).toString(), 'SQLite')
       imports++
-      return { ...release, migration_received: true }
+      throw Object.assign(Error('lost migration receipt'), { retryable: true })
     }
     assert.equal(imports, 1)
     assert.deepEqual(Object.keys(unzipSync(body)), ['db.js', 'index.html', 'package.json'])

@@ -99,18 +99,33 @@ function goFailure(release, runtime) {
   }
 }
 
-function summary(release, print, compact = false) {
-  const phase = ({
+const stages = {
+    registering: '正在登记本次版本。',
+    waiting_upload: '尚未收到文件，等待上传。',
+    uploading: '正在上传或核对收件回执。',
+    checking: '正在核对公网地址与版本。',
+    inspecting: '正在检查桌面和手机首页。',
+    cancelled: '本次发布已取消，不会自动重试。',
+    expired: '上传已过期，请先核对发布记录。',
     queued: '源码已校验，构建已排队，尚未上线。',
     building: '正在隔离构建。',
     built: '镜像已交付，等待部署，尚未上线。',
     deploying: '正在启动候选版本。',
     verifying: '正在验收候选版本和原地址。',
     verified: '已通过发布验收。',
-    failed: '发布失败 · ' + safe(release.error_code || 'UNKNOWN')
-  })[release.status] || safe(release.status)
-  print('v' + release.ordinal + ' · ' + phase)
+    failed: '发布失败'
+}
+
+function summary(release, print, compact = false) {
+  const phase = Object.hasOwn(stages, release.status) ? stages[release.status] : '暂时无法确认状态，请查询原记录。'
+  print('v' + release.ordinal + ' · ' + phase + (release.status === 'failed' ? ' · ' + safe(release.error_code || 'UNKNOWN') : ''))
+  if (release.next_action === 'poll') {
+    const start = Date.parse(release.created_at)
+    const elapsed = Number.isFinite(start) ? '已等待 ' + Math.max(0, Math.floor((Date.now() - start) / 1000)) + ' 秒。' : ''
+    print(elapsed + '可用 deploypop status 查询原任务，无需重新上传。')
+  }
   if (compact) return
+  if (release.source_received_at) print('文件已收齐 · ' + safe(new Date(release.source_received_at).toLocaleString()))
   if (release.image_digest) print('镜像 ' + safe(release.image_digest))
   if (release.build_ms) print('构建耗时 ' + release.build_ms + ' ms · 依赖缓存命中 ' + release.cache_hits + ' · 下载 ' + release.downloads)
   if (release.restored_from) print('恢复来源 v' + release.restored_from)
@@ -122,6 +137,8 @@ function summary(release, print, compact = false) {
 }
 
 function runtimeSummary(result, print) {
+  if (result.state === 'running' && !Number.isFinite(Date.parse(result.observed_at)))
+    result = { ...result, state: 'unknown' }
   const state = ({
     running: '在线，原地址和版本核对通过',
     unhealthy: '当前检查未通过，平台会继续检查',
@@ -149,26 +166,41 @@ function runtimeSummary(result, print) {
   if (result.recovered_at) print('恢复确认 · ' + at(result.recovered_at))
 }
 
-// The same key always refers to the same immutable snapshot. A lost PUT
-// response is reconciled against the server before another byte is sent.
-async function deliver(call, release, zip) {
+function unconfirmed(message) {
+  return Object.assign(new Notice(message), { checkStatus: true })
+}
+
+// Reconcile an uncertain PUT only with reads. Never resend the body here.
+async function deliver(call, release, zip, pause) {
   const path = 'releases/' + release.release_id
+  const expected = release
   for (let i = 0; i < 3; i++) {
-    if (release.status === 'waiting_upload') {
+    if (release.status === 'waiting_upload' && i === 0) {
+      if (release.source_received_at) throw unconfirmed('收件状态不一致，请用 deploypop status 核对，勿重复上传。')
       try { return await call('PUT', path + '/source', zip) }
       catch (err) { if (!err.retryable && err.status !== 409) throw err }
-    } else if (release.status !== 'uploading') return release
-    await wait(250 * (i + 1))
+    } else if (!['uploading', 'waiting_upload'].includes(release.status)) return release
+    await pause(250 * (i + 1))
     release = await call('GET', path)
+    if (release.release_id !== expected.release_id || release.app_id !== expected.app_id || release.source_sha256 !== expected.source_sha256)
+      throw new Notice('收件回执与目标不一致，请用 deploypop status 核对。')
   }
   if (['uploading', 'waiting_upload'].includes(release.status))
-    throw new Notice('上传尚未确认，请稍后在同一目录重新执行 deploypop deploy。')
+    throw unconfirmed('上传尚未确认，请先用 deploypop status 查询原任务。')
   return release
 }
 
 export async function project(args, io) {
   const { cmd, dir, app, runtime, login, ordinal, empty } = parse(args)
   const { ask, print, send = request } = io
+  let started
+  function progress(phase, release) {
+    if (!Object.hasOwn(stages, phase)) return
+    started ??= Date.now()
+    if (Number.isFinite(Date.parse(release?.created_at))) started = Date.parse(release.created_at)
+    io.progress?.({ phase, message: stages[phase], started,
+      version: Number.isSafeInteger(release?.ordinal) ? release.ordinal : undefined })
+  }
   const root = cmd === 'list' ? null : realpathSync(dir || '.')
   const db = io.dir || join(homedir(), '.deploypop', 'projects')
   if (cmd === 'unlink') {
@@ -208,15 +240,17 @@ export async function project(args, io) {
     }
     if (origin !== managed) return summary(result, print)
     summary({ ...result, url: undefined }, print)
-    const current = result.status === 'verified'
+    const current = result.status === 'verified' && result.verified_release_id === result.release_id
     if (!current && !validID(result.verified_release_id)) return
     try {
       const live = current ? result : await call('GET', 'releases/' + result.verified_release_id)
       if (live.app_id !== state.app || live.release_id !== result.verified_release_id || live.status !== 'verified')
         throw new Notice('当前版本已变化，请用 deploypop status 复查。')
+      if (current) progress('checking', live)
       print('正在从本机核对公网 HTTPS 和发布版本…')
       const url = await verifyShare(live, io.getPublic, io.wait)
       if (!current) return print('上次成功版本 v' + live.ordinal + ' · ' + url)
+      progress('inspecting', live)
       print('正在以未登录访客身份检查桌面和手机首页…')
       const audit = await (io.auditSite ?? auditSite)(live).catch(() => incomplete())
       if (audit.status === 'changed') throw new Notice('检查期间版本已变化，请用 deploypop status 重新核对。')
@@ -281,8 +315,15 @@ export async function project(args, io) {
     if (a.attachment_dir) print('持久化附件目录 ' + safe(a.attachment_dir) + '/')
     if (a.database_engine) print('已预留业务库 · ' + safe(a.database_engine))
     if (a.sqlite_file) print('持久化目录 data/ · SQLite ' + safe(a.sqlite_file))
-    const id = a.active_release_id || a.latest_release_id || state.last || a.verified_release_id
-    if (id) await report(await call('GET', 'releases/' + id))
+    if (a.app_id !== state.app) throw new Notice('应用响应不一致。')
+    const id = a.active_release_id || a.latest_release_id || state.pending?.id || state.tracking?.id || state.last || a.verified_release_id
+    if (id) {
+      const result = await call('GET', 'releases/' + id)
+      if (!validID(id) || result.release_id !== id || (result.app_id && result.app_id !== state.app))
+        throw new Notice('发布目标不一致。')
+      if (a.latest_release_id && a.latest_release_id !== id) print('另有更新的发布记录，请用 deploypop history 核对。')
+      await report(result)
+    }
     else print('当前无进行中的发布。')
     if (a.verified_release_id) {
       const runtime = await call('GET', 'apps/' + state.app + '/runtime')
@@ -319,7 +360,7 @@ export async function project(args, io) {
     print('服务 ' + origin + ' · ' + (a ? safe(a.name) + ' · ' + a.app_id : '新建 ' + safe(name)))
     if (cmd === 'link') {
       if (!yes(await ask('将本目录绑定到该应用？不会上传文件 [y/N] '))) return print('已取消。')
-      Object.assign(state, { folder, app: a.app_id, pending: undefined, last: undefined, restore: undefined })
+      Object.assign(state, { folder, app: a.app_id, pending: undefined, tracking: undefined, last: undefined, restore: undefined })
       save()
       return print('绑定完成。')
     }
@@ -332,6 +373,36 @@ export async function project(args, io) {
     }
     if (a?.migration_blocked)
       throw new Notice('首次迁移中断，目标已隔离。核对后可用 deploypop unlink 解除本机绑定，再向新应用发布。')
+    // Only follow our own unfinished operation. Never infer ownership from a ZIP
+    // hash. Configuration and migration changes require a fresh explicit review.
+    const prior = state.pending || state.tracking
+    if (a && validID(prior?.id) && prior.app === a.app_id && prior.sha === snap.digest &&
+        (prior.id === a.latest_release_id || prior.id === a.active_release_id || prior.id === state.pending?.id) &&
+        prior.runtime === snap.runtime && prior.engine === snap.data.database_engine &&
+        prior.sqlite === snap.data.sqlite_file && !empty &&
+        (!a.latest_release_id || a.latest_release_id === prior.id) &&
+        (!a.active_release_id || a.active_release_id === prior.id)) {
+      const known = await call('GET', 'releases/' + prior.id)
+      if (known.release_id !== prior.id || known.app_id !== a.app_id || known.source_sha256 !== prior.sha ||
+          known.migration_sha256 !== prior.migration || known.runtime && known.runtime !== prior.runtime)
+        throw new Notice('原任务与本机记录不一致，已停止。')
+      if (known.status !== 'waiting_upload' && known.status !== 'uploading') {
+        print('找回上次发布，只查询原任务。本次没有上传或修改配置。')
+        if (!['failed','expired','cancelled'].includes(known.status) &&
+            (prior.configured || prior.migration || choices(snap, a).length)) {
+          summary({ ...known, url: undefined }, print)
+          if (known.status === 'verified') {
+            delete state.pending
+            delete state.tracking
+            save()
+          }
+          throw unconfirmed('已查询上次含配置或数据的发布。请用 deploypop status 核对原任务，新的配置或迁移需要另行确认。')
+        }
+        return follow(known, prior)
+      }
+      if (known.status === 'uploading' || known.source_received_at || !state.pending)
+        throw unconfirmed('正在核对原任务收件状态，请用 deploypop status 查询，勿重复提交。')
+    }
     if (a?.attachment_dir) print('复用当前附件卷 ' + safe(a.attachment_dir) + '/，不重新导入。')
     if (a?.database_engine && a.database_engine !== snap.data.database_engine)
       throw new Notice('本应用已有业务库，本次没有识别到相同的数据库类型和连接变量。原库保留，请核对项目。')
@@ -378,6 +449,7 @@ export async function project(args, io) {
       catch (err) { if (err.status !== 404) throw err }
       if (!supported) throw new Notice('当前服务还不能保存应用配置，已暂停发布。源码和配置都未上传。请保留登录和数据功能，不要将密钥写进网页。')
     }
+    progress('registering')
     if (!a) {
       if (!state.createKey) {
         state.createKey = randomUUID()
@@ -402,6 +474,7 @@ export async function project(args, io) {
       save()
     }
     if (!resumed) {
+      delete state.tracking
       state.pending = { migration: transfer?.digest, key: randomUUID(), sha: snap.digest, runtime: snap.runtime, sqlite: snap.data.sqlite_file, engine: snap.data.database_engine, replace: a.active_release_id }
       save()
     }
@@ -422,36 +495,55 @@ export async function project(args, io) {
         throw new Notice('发布目标或内容不一致，已停止。')
       const expected = result.release_id
       if (result.migration_sha256 !== transfer?.digest) throw new Notice('服务端未确认迁移，已停止上传。')
+      if (pending.id && pending.id !== expected) throw new Notice('登记的发布编号已变化，已停止。')
+      Object.assign(pending, { app: a.app_id, id: expected, configured: Boolean(config) })
+      save()
       if (transfer && !result.migration_received) {
         if (!result.publisher_enabled || result.status !== 'waiting_upload') throw new Notice('服务器未就绪，未上传迁移包。')
-        const receipt = await call('PUT', 'releases/' + expected + '/migration', transfer.body)
+        let receipt
+        try { receipt = await call('PUT', 'releases/' + expected + '/migration', transfer.body) }
+        catch (err) {
+          if (!err.retryable) throw err
+          receipt = await call('GET', 'releases/' + expected)
+        }
         if (!receipt.migration_received || receipt.release_id !== expected || receipt.app_id !== a.app_id ||
             receipt.migration_sha256 !== transfer.digest) throw new Notice('迁移包回执不一致，已停止。')
       }
-      result = await deliver(call, result, snap.zip)
+      if (['waiting_upload','uploading'].includes(result.status)) progress('uploading', result)
+      result = await deliver(call, result, snap.zip, io.wait || wait)
       if (result.release_id !== expected || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('上传结果与目标不一致，请用 deploypop status 核对。')
     } catch (err) {
-      if ([409, 410].includes(err.status)) { delete state.pending; save() }
+      if (err.status === 410 && pending.id) {
+        state.last = pending.id
+        delete state.pending
+        save()
+        throw Object.assign(new Notice(stages.expired), { releaseStatus: 'expired' })
+      }
+      if (!pending.id && [409, 410].includes(err.status)) { delete state.pending; save() }
       throw err
     }
-    return follow(result)
+    return follow(result, pending)
 
-    async function follow(result) {
+    async function follow(result, record) {
       const publish = result.publisher_enabled
       state.last = result.release_id
+      state.tracking = record
       delete state.pending
       save()
       print('应用 ' + a.app_id)
-      const stages = result.publisher_enabled
+      const polling = result.publisher_enabled
         ? ['queued', 'building', 'built', 'deploying', 'verifying']
         : ['queued', 'building']
-      if ((result.build_enabled || result.publisher_enabled) && stages.includes(result.status)) {
+      if ((result.build_enabled || result.publisher_enabled) && polling.includes(result.status)) {
         print('已提交，可用 deploypop status 查询进度。')
         const until = Date.now() + 14 * 60 * 1000
         let phase, failures = 0
-        while (stages.includes(result.status) && Date.now() < until) {
-          if (phase !== result.status) summary(origin === managed ? { ...result, url: undefined } : result, print, Boolean(phase))
+        while (polling.includes(result.status) && Date.now() < until) {
+          if (phase !== result.status) {
+            progress(result.status, result)
+            summary(origin === managed ? { ...result, url: undefined } : result, print, Boolean(phase))
+          }
           phase = result.status
           await (io.wait || wait)(2000)
           try {
@@ -459,7 +551,7 @@ export async function project(args, io) {
             failures = 0
           } catch (err) {
             if (!err.retryable) throw err
-            if (++failures >= 3) throw new Notice('已提交，暂时查不到发布结果。请用 deploypop status 查询，不需要重复上传。')
+            if (++failures >= 3) throw unconfirmed('已提交，暂时查不到发布结果。请用 deploypop status 查询，不需要重复上传。')
             print('状态查询中断，正在重试。')
             continue
           }
@@ -471,6 +563,12 @@ export async function project(args, io) {
           (result.verified_release_id !== result.release_id || !result.url || !result.image_digest))
         throw new Notice('本次版本与最新验收记录不一致，请用 deploypop status 核对。')
       await report(result)
+      if (['verified','failed','cancelled','expired'].includes(result.status)) {
+        delete state.tracking
+        save()
+      }
+      if (result.status === 'cancelled' || result.status === 'expired')
+        throw Object.assign(new Notice(stages[result.status]), { releaseStatus: result.status })
       if (result.status === 'verified' && result.migration_received)
         print('启动前已完成首次迁移和内容校验。请核对应用启动后的业务记录及附件。')
       if (result.status === 'verified' && result.database_engine)
@@ -499,7 +597,7 @@ export async function project(args, io) {
       if (!['queued', 'building', 'built', 'deploying', 'verifying', 'verified'].includes(result.status))
         throw new Notice('本次操作未生效，请查询发布记录。')
       if (publish && result.status !== 'verified')
-        throw new Notice('尚未完成验收，请用 deploypop status 查询。')
+        throw unconfirmed('尚未完成验收，请用 deploypop status 查询，不需要重复上传。')
     }
   })
 }
@@ -507,16 +605,35 @@ export async function project(args, io) {
 async function locked(db, path, action) {
   mkdirSync(db, { recursive: true, mode: 0o700 })
   let lock
-  try { lock = openSync(path + '.lock', 'wx', 0o600) }
+  const file = path + '.lock'
+  try { lock = openSync(file, 'wx', 0o600) }
   catch (err) {
-    if (err.code === 'EEXIST') throw new Notice('目录正在进行另一操作。若上次进程异常终止，确认已退出后移除此锁：' + path + '.lock')
-    throw err
+    if (err.code !== 'EEXIST') throw err
+    // Serialize stale-owner checks so competing restarts cannot remove a new lock.
+    const busy = unconfirmed('目录正在进行另一操作，请先用 deploypop status 查询。')
+    let guard
+    try {
+      guard = openSync(file + '.recover', 'wx', 0o600)
+      const pid = Number(readFileSync(file, 'utf8'))
+      if (!Number.isSafeInteger(pid) || pid <= 0)
+        throw new Notice('无法确认旧锁的归属。请先确认上次操作已退出，再移除此锁：' + file)
+      try { process.kill(pid, 0); throw busy }
+      catch (e) { if (e.code !== 'ESRCH') throw busy }
+      unlinkSync(file)
+      lock = openSync(file, 'wx', 0o600)
+    } catch (e) {
+      if (e.code === 'EEXIST' || e.code === 'ENOENT') throw busy
+      throw e
+    } finally {
+      if (guard !== undefined) { closeSync(guard); unlinkSync(file + '.recover') }
+    }
   }
   try {
+    writeFileSync(lock, String(process.pid))
     return await action()
   } finally {
     closeSync(lock)
-    unlinkSync(path + '.lock')
+    unlinkSync(file)
   }
 }
 

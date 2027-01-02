@@ -80,6 +80,45 @@ function setup(t, login = false) {
   return { root, run, calls, put, io, app_id }
 }
 
+test('uncertain source receipt permits status checks but no second PUT', async t => {
+  const { run, io, calls } = setup(t)
+  const original = io.send
+  let release, polls = 0
+  io.send = async (...args) => {
+    if (args[1] === 'GET' && args[2] === 'releases/' + release?.release_id) {
+      polls++
+      return release
+    }
+    const result = await original(...args)
+    if (args[2].endsWith('/releases')) release = result
+    if (args[1] === 'PUT') throw Object.assign(Error('timeout'), { retryable: true })
+    return result
+  }
+  const result = await run(({id}, post) => post({id, value: 'publish'}))
+  assert.equal(result.status, 'unverified')
+  assert.equal(result.next_action, 'status')
+  assert.equal(result.version, 1)
+  assert.equal(result.phase, 'uploading')
+  assert.equal(polls, 3)
+  assert.equal(calls.filter(p => p.endsWith('/source')).length, 1)
+})
+
+for (const status of ['cancelled', 'expired']) {
+  test('terminal upload result stops the agent: ' + status, async t => {
+    const { run, io, calls } = setup(t)
+    const original = io.send
+    io.send = async (...args) => {
+      const r = await original(...args)
+      return args[1] === 'PUT' ? { ...r, status, verified_release_id: undefined, url: undefined } : r
+    }
+    const result = await run(({id}, post) => post({id, value: 'publish'}))
+    assert.equal(result.status, status)
+    assert.match(result.message, status === 'cancelled' ? /已取消/ : /已过期/)
+    assert.equal(calls.filter(p => p.endsWith('/source')).length, 1)
+    assert.equal(result.url, undefined)
+  })
+}
+
 test('new project: browser sign-in, no publication before explicit approval, verified output only', async t => {
   const { run, calls, app_id } = setup(t, true)
   const kinds = []

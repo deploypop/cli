@@ -162,13 +162,19 @@ function display(state){
   el('#summary').hidden = el('#files').hidden = el('details').hidden = true
   input.value = ''
   if (kind === 'busy') {
-    title.textContent = state.publishing ? '正在发布并核对网址…' : '正在处理…'
-    info.textContent = state.publishing ? '发布可能需要几分钟，完成后会在这里和 AI 对话中显示结果。' : '请稍候。'
+    const p = state.progress
+    title.textContent = p ? (p.version ? 'v'+p.version+' · ' : '')+p.message : state.publishing ? '正在准备发布…' : '正在处理…'
+    info.textContent = p ? '已等待 '+Math.max(0,Math.floor((Date.now()-p.started)/1000))+' 秒。'+
+      (['queued','building','built','deploying','verifying','checking','inspecting'].includes(p.phase)
+        ? '文件已收齐，可用 deploypop status 查询，无需重新上传。' : '请保留此页面，等待收件确认。')
+      : state.publishing ? '发布完成后会在这里和 AI 对话中显示结果。' : '请稍候。'
     return
   }
   if (kind === 'done') {
     const ok = result.status === 'verified'
     title.textContent = ok ? '你的网页已上线' : result.status === 'cancelled' ? '已取消发布' : '未确认上线'
+    if (result.status === 'expired') title.textContent = '本次操作已过期'
+    if (result.status === 'unverified') title.textContent = '发布结果待核对'
     info.textContent = ok ? '版本及桌面、手机首页检查通过。请另外确认按钮和业务流程。' : result.message
     if (result.status === 'needs_review') {
       title.textContent = '网页已上线，请先检查'
@@ -220,7 +226,7 @@ async function step(answer = {}) {
     })
     if (!response.ok) throw Error()
     const state = await response.json()
-    if (current?.kind !== state.kind || current?.id !== state.id || state.publishing !== current?.publishing) display(state)
+    if (state.progress || current?.kind !== state.kind || current?.id !== state.id || state.publishing !== current?.publishing) display(state)
     if (state.kind !== 'done') timer = setTimeout(() => step(), state.kind === 'busy' ? 350 : 1000)
   } catch {
     display({kind:'done',result:{status:'offline',message:'本机连接已结束。请回到 AI 对话核对状态，避免重复发布。'}})

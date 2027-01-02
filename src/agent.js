@@ -74,6 +74,9 @@ async function browser(open, limit) {
   origin = 'http://127.0.0.1:' + server.address().port
   let launched = false
   return {
+    progress(progress) {
+      if (!pending) state = { kind: 'busy', publishing: true, progress }
+    },
     async ask(kind, question, lines, review) {
       if (!launched) {
         try { await open(origin + '/#' + key) }
@@ -104,7 +107,7 @@ async function browser(open, limit) {
 }
 
 export async function runAgent(args, io = {}) {
-  let selections, ui, verified, failure, result, review
+  let selections, ui, verified, failure, result, review, progress
   const lines = []
   try {
     const params = [...args]
@@ -119,6 +122,10 @@ export async function runAgent(args, io = {}) {
       ...io, vault, print: line => lines.push(safe(line)),
       chooseSettings: () => selections,
       review: value => { review = value },
+      progress: value => {
+        progress = value
+        ui?.progress(value)
+      },
       verified: value => { verified = value },
       failure: code => { if (/^[A-Z_]{1,60}$/.test(code)) failure = code },
       async ask(question, hidden, kind) {
@@ -131,18 +138,22 @@ export async function runAgent(args, io = {}) {
         return 'y'
       }
     })
-    if (!verified) result = { status: 'unverified', message: '请查询发布状态，暂时不要分享。' }
+    if (!verified) result = { status: 'unverified', next_action: 'status', message: '请查询发布状态，暂时不要分享。' }
     else if (verified.audit.status === 'pass') result = { status: 'verified', ...verified }
     else result = {
       status: 'needs_review', audit: verified.audit, repair: verified.repair,
       message: '网页已上线，首页检查未通过或未完成。请查看诊断，使用 deploypop status 复查，无需重复发布。'
     }
   } catch (err) {
-    const status = err === cancelled ? 'cancelled' : err === timeout ? 'expired' :
-      err instanceof PreviewError ? 'preview_failed' : 'failed'
+    const status = err.releaseStatus || (err === cancelled ? 'cancelled' : err === timeout ? 'expired' :
+      err instanceof PreviewError ? 'preview_failed' : 'failed')
     const message = err instanceof Notice || err instanceof PreviewError ? safe(err.message) :
       '请检查项目目录、系统凭据库和本机浏览器。'
     result = { status, message, code: failure, httpStatus: err.status }
+    if (!failure && !err.releaseStatus && (err.checkStatus || (progress && err.retryable))) {
+      result = { status: 'unverified', phase: progress?.phase, version: progress?.version,
+        next_action: 'status', message: '暂未核对本次结果。请先用 deploypop status 查询原任务，不要重复上传。' }
+    }
   } finally {
     await ui?.close(result)
   }
