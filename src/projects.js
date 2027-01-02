@@ -474,11 +474,14 @@ export async function project(args, io) {
     const eligible = snap.runtime === 'static' && !config && !transfer && !resumed &&
       !empty && !a?.database_engine && !a?.sqlite_file && !a?.attachment_dir &&
       (origin === managed || origin === 'http://127.0.0.1:8080')
-    let native
+    let native, legacy = false
     if (eligible && (io.selectNative || !io.send)) {
       try {
-        const caps = await call('GET','publish-capabilities')
-        if (caps.rules_version === 1 && caps.plugins?.static && caps.transports?.includes('zip'))
+        const caps = await call('GET','publish-capabilities').catch(error => {
+          if (error.status !== 404 || origin !== managed || process.env.DEPLOYPOP_NATIVE_CHANNEL !== 'pilot') throw error
+          legacy = true
+        })
+        if (legacy || (caps.rules_version === 1 && caps.plugins?.static && caps.transports?.includes('zip')))
           native = await (io.selectNative || selectNative)()
       } catch { /* Legacy servers and offline setup retain JS. */ }
     }
@@ -549,12 +552,13 @@ export async function project(args, io) {
         pending.nativeAttempt = native.version
         save()
         try {
-          result = await sendNative(native, { origin, token, release: result, zip: snap.zip })
+          result = await sendNative(native, { origin, token, legacy, release: result, zip: snap.zip })
         } catch {
           try { result = await call('GET', 'releases/' + expected) }
           catch { throw unconfirmed('发布进度暂不可用，请用 deploypop status 查询原任务。') }
         }
-        if (['uploading','waiting_upload'].includes(result.status) || !result.source_received_at)
+        const accepted = legacy && ['queued','building','built','deploying','verifying','verified'].includes(result.status)
+        if (['uploading','waiting_upload'].includes(result.status) || !(result.source_received_at || accepted))
           throw unconfirmed('收件未确认，请用 deploypop status 查询原任务，勿重复提交。')
       } else {
         if (pending.nativeAttempt) throw unconfirmed('请用 deploypop status 查询原任务，勿重复提交。')

@@ -818,3 +818,28 @@ test('a native handoff that stops before receipt never switches to a JS PUT',asy
   for(let i=0;i<2;i++)await assert.rejects(project(['deploy',root],io),err=>err.checkStatus)
   assert.deepEqual([attempts,approvals],[1,1])
 })
+
+test('only explicit hosted pilot treats a missing capability route as legacy', async t=>{
+  const prev=process.env.DEPLOYPOP_NATIVE_CHANNEL
+  t.after(()=>{if(prev===undefined)delete process.env.DEPLOYPOP_NATIVE_CHANNEL
+    else process.env.DEPLOYPOP_NATIVE_CHANNEL=prev})
+  for (const [channel,origin,status,expected] of [
+    ['pilot','https://api.deploypop.com',404,1],['stable','https://api.deploypop.com',404,0],
+    ['pilot','https://api.deploypop.com',503,0],['pilot','http://127.0.0.1:8080',404,0]
+  ]) {
+    process.env.DEPLOYPOP_NATIVE_CHANNEL=channel
+    const {root,io,me}=fixture(t)
+    const saved=JSON.parse(io.vault.getPassword())
+    io.vault.getPassword=()=>JSON.stringify({...saved,origin})
+    let calls=0
+    io.selectNative=async()=>{calls++;return null}
+    io.send=async(_,method,path)=>{
+      if(path==='me')return me
+      if(path==='publish-capabilities')throw Object.assign(Error('unsupported'),{status})
+      if(path==='apps')throw Error('stop before registration')
+      assert.fail(path)
+    }
+    await assert.rejects(project(['deploy',root],io),/stop before registration/)
+    assert.equal(calls,expected)
+  }
+})

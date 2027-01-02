@@ -46,6 +46,7 @@ func bridgeCommand(arg string) bool {
 type approved struct {
 	Origin, Token, App, ID, SHA string
 	Size                        int
+	Legacy                      bool
 }
 
 func bridge(input io.Reader, output io.Writer, c *client) error {
@@ -91,7 +92,16 @@ func bridge(input io.Reader, output io.Writer, c *client) error {
 			raw, v, err = read("GET", path, nil)
 		}
 	}
-	if err != nil || v.Status == "waiting_upload" || v.Status == "uploading" || v.Received == "" {
+	// The pilot can also use the hosted API before timestamp support.
+	// Only an exact, authenticated post-upload state counts as a receipt.
+	accepted := false
+	if a.Legacy && c.base == hostedAPI {
+		switch v.Status {
+		case "queued", "building", "built", "deploying", "verifying", "verified":
+			accepted = true
+		}
+	}
+	if err != nil || v.Status == "waiting_upload" || v.Status == "uploading" || (v.Received == "" && !accepted) {
 		return invalid
 	}
 	return json.NewEncoder(output).Encode(raw)

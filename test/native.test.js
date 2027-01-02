@@ -108,3 +108,15 @@ test('opt-out, offline and concurrent first use', {skip:process.platform==='win3
   assert.equal((await f.choose({env:{npm_config_offline:'true'}})).version,'0.7.0')
   assert.equal(f.calls.length,2)
 })
+
+test('pilot uses a fixed tag and never populates the stable cache', {skip:process.platform==='win32'}, async t=>{
+  const f=fixture(t)
+  const pilot={env:{DEPLOYPOP_NATIVE_CHANNEL:'pilot'}}
+  assert.equal((await f.choose(pilot)).version,'0.7.0')
+  assert.equal(f.calls[0],'https://github.com/deploypop/cli/releases/download/v0.7.0/deploypop-native.json')
+  assert.equal(await f.choose({env:{DEPLOYPOP_NATIVE_AUTO_UPDATE:'0'}}),null)
+  f.advance()
+  f.publish('0.7.1')
+  assert.equal((await f.choose(pilot)).version,'0.7.0')
+  assert.equal((await f.choose()).version,'0.7.1')
+})

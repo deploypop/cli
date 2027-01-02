@@ -84,10 +84,10 @@ func TestSignedUpgrade(t *testing.T) {
 }
 
 func TestBridge(t *testing.T) {
-	for _, mode := range []string{"lost", "received", "mismatch", "bad-zip", "bad-host", "wrong-app", "unconfirmed"} {
+	for _, mode := range []string{"lost", "received", "mismatch", "bad-zip", "bad-host", "wrong-app", "unconfirmed", "legacy", "missing", "expired"} {
 		t.Run(mode, func(t *testing.T) {
 			input := []byte("approved bytes")
-			a := approved{"https://api.deploypop.com", "fixture", appID, releaseID, digest(input), len(input)}
+			a := approved{"https://api.deploypop.com", "fixture", appID, releaseID, digest(input), len(input), mode == "legacy" || mode == "expired"}
 			if mode == "bad-zip" {
 				a.SHA = digest(nil)
 			}
@@ -105,6 +105,12 @@ func TestBridge(t *testing.T) {
 			if mode == "received" {
 				v.Received = "yes"
 				v.Status = "queued"
+			}
+			if mode == "legacy" || mode == "missing" {
+				v.Status = "queued"
+			}
+			if mode == "expired" {
+				v.Status = "expired"
 			}
 			calls, puts := 0, 0
 			c := newClient()
@@ -129,7 +135,7 @@ func TestBridge(t *testing.T) {
 			})
 			var out bytes.Buffer
 			err := bridge(io.MultiReader(bytes.NewReader(append(header, '\n')), bytes.NewReader(input)), &out, c)
-			if (err == nil) != (mode == "lost" || mode == "received") {
+			if (err == nil) != (mode == "lost" || mode == "received" || mode == "legacy") {
 				t.Fatal(err)
 			}
 			if (mode == "bad-host" || mode == "bad-zip") && calls != 0 {

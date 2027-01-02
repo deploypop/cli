@@ -97,7 +97,8 @@ function probe(file, version, cwd) {
 export async function selectNative({root = homedir(), publicKey = key, fetcher = fetch,
   now = Date.now(), env = process.env} = {}) {
   if (env.DEPLOYPOP_NATIVE === '0') return null
-  const dir = join(root,'.deploypop','native','v1',platform)
+  const pilot = env.DEPLOYPOP_NATIVE_CHANNEL === 'pilot'
+  const dir = join(root,'.deploypop','native',pilot ? 'pilot-v1' : 'v1',platform)
   const offline = env.DEPLOYPOP_SKILL_AUTO_UPDATE === '0' || env.DEPLOYPOP_NATIVE_AUTO_UPDATE === '0' ||
     /^(1|true)$/i.test(env.npm_config_offline || env.NPM_CONFIG_OFFLINE || '')
   function cached(slot) {
@@ -145,8 +146,10 @@ export async function selectNative({root = homedir(), publicKey = key, fetcher =
     lock = guard
     if (!due()) return current()
     atomic(dir,'checked',String(now))
-    const raw = await download(releases+'latest/download/deploypop-native.json',maxManifest,fetcher,5000)
+    const channel = pilot ? 'download/v0.7.0/' : 'latest/download/'
+    const raw = await download(releases+channel+'deploypop-native.json',maxManifest,fetcher,10000)
     const info = inspect(raw,platform,publicKey)
+    if (pilot && info.version !== '0.7.0') return current()
     const old = cached('current') || cached('previous')
     const id = digest(raw)
     if (old && !newer(info.version,old.version) && (old.id !== id || usable(old))) return current()
@@ -174,9 +177,9 @@ export async function selectNative({root = homedir(), publicKey = key, fetcher =
 }
 
 // No credentials in argv, environment, logs, update requests or cache.
-export async function sendNative(info, {origin, token, release, zip}) {
+export async function sendNative(info, {origin, token, release, zip, legacy = false}) {
   check(read(info.bin,info.size),info)
-  const header = JSON.stringify({origin,token,app:release.app_id,id:release.release_id,
+  const header = JSON.stringify({origin,token,legacy,app:release.app_id,id:release.release_id,
     sha:release.source_sha256,size:zip.length})+'\n'
   const child = spawn(info.bin,['--bridge-upload'],{cwd:info.path,env:environment(),
     windowsHide:true,stdio:['pipe','pipe','ignore'],timeout:340000})
