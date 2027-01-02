@@ -1,6 +1,6 @@
 {
   "name": "deploypop",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Deploy a web project from its directory and verify the HTTPS share link with DeployPop. Sign up with an email verification code.",
   "repository": {
     "type": "git",
@@ -19,6 +19,8 @@
     "src/preview.js",
     "src/plugins.js",
     "src/projects.js",
+    "src/native.js",
+    "src/native.pub",
     "src/share.js",
     "src/settings.js",
     "src/health"

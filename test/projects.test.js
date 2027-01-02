@@ -779,3 +779,42 @@ test('Go status explains real zero counts without inferring missing modules from
     assert.equal(output.some(line => line.includes('模块代理')), hint)
   }
 })
+
+test('0.6.0 last-only binding resumes the old release without another confirmation, install or upload',async t=>{
+  const {root,io,me}=fixture(t)
+  const id=randomUUID(),app=randomUUID()
+  const a={app_id:app,name:'site',latest_release_id:id,active_release_id:id,active_status:'queued'}
+  const v={app_id:app,release_id:id,status:'queued',source_sha256:snapshot(root).digest,runtime:'static'}
+  io.send=async(_,method,path)=>{
+    assert.equal(method,'GET')
+    if(path==='me')return me
+    if(path==='apps/'+app)return a
+    if(path==='releases/'+id)return v
+    assert.fail(path)
+  }
+  io.ask=async()=> 'y'
+  await project(['link',root,'--app',app],io)
+  const file=join(io.dir,readdirSync(io.dir)[0])
+  writeFileSync(file,JSON.stringify({...JSON.parse(readFileSync(file)),last:id}))
+  io.ask=io.selectNative=async()=>assert.fail('must only poll')
+  await project(['deploy',root],io)
+  assert.equal(JSON.parse(readFileSync(file)).tracking.id,id)
+})
+
+test('a native handoff that stops before receipt never switches to a JS PUT',async t=>{
+  const {root,io,me}=fixture(t)
+  const app=randomUUID(),id=randomUUID()
+  let v,attempts=0,approvals=0
+  io.ask=async()=>{approvals++;return 'y'}
+  io.selectNative=async()=>{attempts++;return {version:'0.7.0',bin:join(root,'missing')}}
+  io.send=async(_,method,path,body)=>{
+    if(path==='me')return me
+    if(path==='publish-capabilities')return {rules_version:1,plugins:{static:'rev'},transports:['zip']}
+    if(path==='apps'||path==='apps/'+app)return {app_id:app,name:'site',latest_release_id:v?.release_id}
+    if(path==='apps/'+app+'/releases')return v={...body,app_id:app,release_id:id,status:'waiting_upload'}
+    if(path==='releases/'+id)return v
+    assert.fail('replayed '+method+' '+path)
+  }
+  for(let i=0;i<2;i++)await assert.rejects(project(['deploy',root],io),err=>err.checkStatus)
+  assert.deepEqual([attempts,approvals],[1,1])
+})

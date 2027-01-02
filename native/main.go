@@ -13,6 +13,19 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && bridgeCommand(os.Args[1]) {
+		return
+	}
+	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "--pinned" {
+		args = args[1:]
+	} else if standalone(args) {
+		return
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println(version)
+		return
+	}
 	in := bufio.NewReader(os.Stdin)
 	ask := func(label string) (string, error) {
 		fmt.Print(label + " > ")
@@ -24,7 +37,7 @@ func main() {
 		line, err := in.ReadString('\n')
 		return strings.TrimSpace(line), err
 	}
-	if err := run(os.Args[1:], newClient(), ask); err != nil {
+	if err := run(args, newClient(), ask); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -1,3 +1,4 @@
+import { selectNative, sendNative } from './native.js'
 import { choices, plan, promptSettings } from './settings.js'
 import { runtimes, pluginFor } from './plugins.js'
 import { auditSite, incomplete } from './health/browser.mjs'
@@ -375,6 +376,24 @@ export async function project(args, io) {
       throw new Notice('首次迁移中断，目标已隔离。核对后可用 deploypop unlink 解除本机绑定，再向新应用发布。')
     // Only follow our own unfinished operation. Never infer ownership from a ZIP
     // hash. Configuration and migration changes require a fresh explicit review.
+    // CLI 0.6.0 removed pending on receipt and kept only last. Never infer
+    // ownership from the ZIP alone or let an upgrade replace that active job.
+    if (a && !state.pending && !state.tracking && validID(state.last) &&
+        (a.active_release_id === state.last || (!a.active_release_id &&
+          !state.bindingVersion && snap.runtime === 'static' && a.latest_release_id === state.last &&
+          a.verified_release_id === state.last)) && !empty) {
+      const active = await call('GET', 'releases/' + state.last)
+      if (active.app_id !== a.app_id || active.release_id !== state.last)
+        throw new Notice('旧版发布记录与目标不符，请核对原任务。')
+      if (active.source_sha256 === snap.digest && active.runtime === snap.runtime) {
+        if (['waiting_upload','uploading'].includes(active.status))
+          throw unconfirmed('原任务收件待确认，请查询原发布记录。')
+        print('已找回旧版 CLI 的任务，只查询进度。')
+        return follow(active, { app: a.app_id, id: state.last, sha: snap.digest, runtime: snap.runtime,
+          engine: active.database_engine, sqlite: active.sqlite_file, migration: active.migration_sha256,
+          configured: active.runtime_configured })
+      }
+    }
     const prior = state.pending || state.tracking
     if (a && validID(prior?.id) && prior.app === a.app_id && prior.sha === snap.digest &&
         (prior.id === a.latest_release_id || prior.id === a.active_release_id || prior.id === state.pending?.id) &&
@@ -400,7 +419,7 @@ export async function project(args, io) {
         }
         return follow(known, prior)
       }
-      if (known.status === 'uploading' || known.source_received_at || !state.pending)
+      if (prior.nativeAttempt || known.status === 'uploading' || known.source_received_at || !state.pending)
         throw unconfirmed('正在核对原任务收件状态，请用 deploypop status 查询，勿重复提交。')
     }
     if (a?.attachment_dir) print('复用当前附件卷 ' + safe(a.attachment_dir) + '/，不重新导入。')
@@ -448,6 +467,20 @@ export async function project(args, io) {
       try { supported = (await call('GET','runtime-config')).runtime_import === true }
       catch (err) { if (err.status !== 404) throw err }
       if (!supported) throw new Notice('当前服务还不能保存应用配置，已暂停发布。源码和配置都未上传。请保留登录和数据功能，不要将密钥写进网页。')
+    }
+    // Keep the original account, review, ZIP, idempotency keys and launch
+    // protocol. An existing operation finishes on its old path. No update I/O
+    // during local preview, cancellation, status or private API operations.
+    const eligible = snap.runtime === 'static' && !config && !transfer && !resumed &&
+      !empty && !a?.database_engine && !a?.sqlite_file && !a?.attachment_dir &&
+      (origin === managed || origin === 'http://127.0.0.1:8080')
+    let native
+    if (eligible && (io.selectNative || !io.send)) {
+      try {
+        const caps = await call('GET','publish-capabilities')
+        if (caps.rules_version === 1 && caps.plugins?.static && caps.transports?.includes('zip'))
+          native = await (io.selectNative || selectNative)()
+      } catch { /* Legacy servers and offline setup retain JS. */ }
     }
     progress('registering')
     if (!a) {
@@ -510,7 +543,23 @@ export async function project(args, io) {
             receipt.migration_sha256 !== transfer.digest) throw new Notice('迁移包回执不一致，已停止。')
       }
       if (['waiting_upload','uploading'].includes(result.status)) progress('uploading', result)
-      result = await deliver(call, result, snap.zip, io.wait || wait)
+      if (native && result.status === 'waiting_upload' && !result.source_received_at) {
+        // Persist before writing to the child. A crash after PUT must never
+        // fall back to a second uploader, even after the next CLI upgrade.
+        pending.nativeAttempt = native.version
+        save()
+        try {
+          result = await sendNative(native, { origin, token, release: result, zip: snap.zip })
+        } catch {
+          try { result = await call('GET', 'releases/' + expected) }
+          catch { throw unconfirmed('发布进度暂不可用，请用 deploypop status 查询原任务。') }
+        }
+        if (['uploading','waiting_upload'].includes(result.status) || !result.source_received_at)
+          throw unconfirmed('收件未确认，请用 deploypop status 查询原任务，勿重复提交。')
+      } else {
+        if (pending.nativeAttempt) throw unconfirmed('请用 deploypop status 查询原任务，勿重复提交。')
+        result = await deliver(call, result, snap.zip, io.wait || wait)
+      }
       if (result.release_id !== expected || result.app_id !== a.app_id || result.source_sha256 !== snap.digest)
         throw new Notice('上传结果与目标不一致，请用 deploypop status 核对。')
     } catch (err) {
@@ -528,6 +577,7 @@ export async function project(args, io) {
     async function follow(result, record) {
       const publish = result.publisher_enabled
       state.last = result.release_id
+      state.bindingVersion = 1
       state.tracking = record
       delete state.pending
       save()

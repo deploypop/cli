@@ -21,12 +21,13 @@ import (
 const localAPI = "http://127.0.0.1:8080/v1/"
 
 type client struct {
+	base  string
 	http  *http.Client
 	token string
 }
 
 func newClient() *client {
-	return &client{http: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &client{base: localAPI, http: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 func (c *client) call(method, route, key string, body, out any) error {
 	var b []byte
@@ -43,7 +44,7 @@ func (c *client) call(method, route, key string, body, out any) error {
 			}
 		}
 	}
-	req, err := http.NewRequest(method, localAPI+route, bytes.NewReader(b))
+	req, err := http.NewRequest(method, c.base+route, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
