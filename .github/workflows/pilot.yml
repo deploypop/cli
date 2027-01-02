@@ -1,0 +1,77 @@
+name: Signed pilot checks
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        required: true
+        options: [native, migration, browser]
+      site:
+        description: Public synthetic app UUID only (browser)
+        type: string
+      expected:
+        description: SHA-256 of the verified release and image (browser)
+        type: string
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: inputs.mode != 'browser'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: refs/tags/v0.7.0
+          path: candidate
+      - run: node checks/pilot.mjs
+      - if: inputs.mode == 'migration'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: deploypop/skills
+          ref: refs/tags/v0.8.1
+          persist-credentials: false
+          path: previous
+      - if: inputs.mode == 'migration'
+        run: node checks/skill-pilot.mjs previous
+  browser:
+    if: inputs.mode == 'browser'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: deploypop/website
+          ref: 57790e7798959ccb0796ef6503a9f25300284a16
+          persist-credentials: false
+          sparse-checkout: bridge/health
+          path: website
+      - working-directory: website/bridge/health
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          sudo useradd --create-home visitor
+          sudo cp -R . /opt/visitor
+          sudo install -m 755 "$(command -v node)" /opt/visitor/node
+      - run: node checks/pilot-browser.mjs
+        env:
+          SITE: ${{ inputs.site }}
+          EXPECTED: ${{ inputs.expected }}
