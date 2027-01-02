@@ -31,5 +31,6 @@ try {
   assert.deepEqual([selected.version,selected.cli,selected.check],['0.8.2','0.7.0','updated'])
   assert.equal(JSON.parse(invoke('offline','version')).version,'0.8.2')
   assert.match(invoke('offline','preview',site),/index\.html/)
+  if(old.cli==='0.6.0')await (await import('./pilot-binding.mjs')).binding(root,site,old.cli)
   console.log(process.platform,process.arch,old.version,'to 0.8.2, CLI',old.cli,'to 0.7.0, offline preview passed')
 } finally {rmSync(root,{recursive:true,force:true,maxRetries:5})}
